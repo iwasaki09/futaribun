@@ -29,6 +29,7 @@ function pct(a, b) { return b > 0 ? Math.max(0, Math.min(100, a / b * 100)) : 0;
 function nm(p) { return S.people[p] || ''; }
 function isStandalone() { return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true; }
 function isIOS() { return /iPhone|iPad|iPod/.test(navigator.userAgent); }
+function isIOSChrome() { return isIOS() && /CriOS/.test(navigator.userAgent); }
 function isAndroid() { return /Android/.test(navigator.userAgent); }
 
 const ICON = {
@@ -494,7 +495,8 @@ async function invite(person) {
   try {
     const r = await api('invite', { person, label: 'phone' });
     closeDialog();
-    const url = location.origin + location.pathname + '?invite=' + r.code;
+    // LINEで押したときも、いつも使っているブラウザで開くようにする（LINEの中のブラウザだと登録が残らない）
+    const url = location.origin + location.pathname + '?invite=' + r.code + '&openExternalBrowser=1';
     const self = person === S.me;
     const text = self ? 'ふたりぶん：新しいスマホで開いてください（' + r.hours + '時間有効・1回だけ）\n' + url
       : 'ふたりぶん（2人の交際費アプリ）\nこのリンクを開くだけで使えます（' + r.hours + '時間有効）\n' + url;
@@ -525,7 +527,8 @@ function maybeA2HS() {
   lsSet('fb_a2hs', '1');
   sheet('<span class="b s15">ホーム画面に追加すると、アプリのように開けます</span>' +
     '<div class="card" style="background:var(--bg);padding:14px;line-height:1.8;font-size:13px">' +
-    (isIOS() ? '1. 下の共有ボタン（□に↑）を押す<br>2.「ホーム画面に追加」を押す<br>3. 右上の「追加」を押す'
+    (isIOSChrome() ? '1. アドレスバーの右の共有ボタン（□に↑）を押す<br>2.「ホーム画面に追加」を押す<br>3. 右上の「追加」を押す'
+      : isIOS() ? '1. 下の共有ボタン（□に↑）を押す<br>2.「ホーム画面に追加」を押す<br>3. 右上の「追加」を押す'
       : '1. 右上の︙を押す<br>2.「ホーム画面に追加」を押す<br>3.「追加」（または「インストール」）を押す') + '</div>' +
     '<button class="btn sm ghost" data-act="closeSheet">あとで</button>');
 }
@@ -618,6 +621,14 @@ document.addEventListener('click', ev => {
   const q = new URLSearchParams(location.search);
   const inv = q.get('invite'), draft = q.get('draft'), action = q.get('action');
   if (inv || draft || action) history.replaceState(null, '', location.pathname);
+  if (inv && /\bLine\//i.test(navigator.userAgent)) {
+    // LINEの中のブラウザでは登録しない（招待リンクを使わずに残しておく）
+    $app.innerHTML = '<div class="screen"><div class="center">' + appIcon(96) +
+      '<div class="b" style="font-size:18px">ブラウザで開いてください</div>' +
+      '<div class="sub" style="line-height:1.8">LINEの中では登録できません。<br>右下（または右上）のメニューから<br>「ブラウザで開く」（Safari・Chromeなど）を押してください。</div></div></div>';
+    history.replaceState(null, '', location.pathname + '?invite=' + encodeURIComponent(inv) + '&openExternalBrowser=1');
+    return;
+  }
   if (inv) {
     $app.innerHTML = '<div class="screen"><div class="center"><div class="spin"></div><div class="sub">登録しています</div></div></div>';
     try {
