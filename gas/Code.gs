@@ -9,7 +9,7 @@ const PEOPLE = { k: 'こうへい', m: 'まあり' };
 const DEFAULT_BUDGET = 20000;
 const DEFAULT_CATEGORIES = ['食べ物', '飲み物', 'カフェ', '外食', '交通', '日用品', 'その他'];
 const TZ = 'Asia/Tokyo';
-const INVITE_TTL_SEC = 21600; // 6時間（CacheService の上限）
+const INVITE_TTL_SEC = 3 * 24 * 3600; // 招待は3日間有効（スクリプトのプロパティに期限つきで置く）
 
 const SHEETS = {
   entries: ['id', 'created_at', 'date', 'store', 'total', 'input_by', 'payer', 'memo', 'deleted', 'updated_at'],
@@ -43,6 +43,8 @@ function doPost(e) {
 function route_(b) {
   switch (b.api) {
     case 'redeem': return redeemInvite_(b.code, b.label);
+    case 'shortcode': return createShortCode_(auth_(b.token));
+    case 'redeemShort': return redeemShort_(b.code);
     case 'me': return { person: auth_(b.token), people: PEOPLE };
     case 'summary': auth_(b.token); return getSummary_(b.month);
     case 'month': auth_(b.token); return getMonthCached_(b.month);
@@ -134,9 +136,9 @@ function setup() {
 
 /** こうへいの最初の登録用：エディタから実行すると招待コードがログに出る */
 function makeFirstInvite() {
-  const code = newInvite_('k', 'phone');
-  Logger.log('INVITE_CODE=' + code);
-  return code;
+  const t = newInvite_('k', 'phone');
+  Logger.log('INVITE_CODE=' + t.code + ' SHORT=' + t.short);
+  return t.code;
 }
 
 /* ========== 認証（招待リンク＋端末トークン） ========== */
@@ -152,11 +154,42 @@ function auth_(token) {
   return String(d.person);
 }
 
-function newInvite_(person, label) {
+/* 招待・コードは期限つきでスクリプトのプロパティに置く（CacheServiceは6時間までなので） */
+function ticketPut_(key, obj, sec) {
+  const props = PropertiesService.getScriptProperties();
+  // 期限切れのものを掃除
+  const all = props.getProperties(); const now = Date.now();
+  Object.keys(all).forEach(k => {
+    if (/^(inv_|sc_)/.test(k)) { try { if (JSON.parse(all[k]).exp < now) props.deleteProperty(k); } catch (e) { props.deleteProperty(k); } }
+  });
+  obj.exp = now + sec * 1000;
+  props.setProperty(key, JSON.stringify(obj));
+}
+function ticketGet_(key) {
+  const raw = PropertiesService.getScriptProperties().getProperty(key);
+  if (!raw) return null;
+  const o = JSON.parse(raw);
+  if (o.exp < Date.now()) { PropertiesService.getScriptProperties().deleteProperty(key); return null; }
+  return o;
+}
+function ticketDel_(key) { if (key) PropertiesService.getScriptProperties().deleteProperty(key); }
+function newShort_() {
+  for (let i = 0; i < 30; i++) {
+    const c = ('000000' + Math.floor(Math.random() * 1000000)).slice(-6);
+    if (!ticketGet_('sc_' + c)) return c;
+  }
+  throw new Error('busy');
+}
+
+/** 招待：リンク用の長いコードと、ホーム画面のアプリで入れる6桁コードを1組で作る（どちらか一方を使えば両方なくなる） */
+function newInvite_(person, label, sec) {
   if (!PEOPLE[person]) throw new Error('bad_person');
+  sec = sec || INVITE_TTL_SEC;
   const code = Utilities.getUuid().replace(/-/g, '').slice(0, 20);
-  CacheService.getScriptCache().put('inv_' + code, JSON.stringify({ person: person, label: label || 'phone' }), INVITE_TTL_SEC);
-  return code;
+  const short = newShort_();
+  ticketPut_('inv_' + code, { person: person, label: label || 'phone', pair: 'sc_' + short }, sec);
+  ticketPut_('sc_' + short, { person: person, label: label || 'phone', pair: 'inv_' + code }, sec);
+  return { code: code, short: short };
 }
 
 /** 登録済み端末が招待リンクを作る（相手の招待・自分の機種変更・ウィジェット連携） */
@@ -164,20 +197,35 @@ function createInvite_(me, person, label) {
   person = person || me;
   label = label === 'widget' ? 'widget' : 'phone';
   if (label === 'widget' && person !== me) throw new Error('bad_person');
-  return { code: newInvite_(person, label), person: person, label: label, hours: INVITE_TTL_SEC / 3600 };
+  const t = newInvite_(person, label);
+  return { code: t.code, short: label === 'widget' ? '' : t.short, person: person, label: label, hours: INVITE_TTL_SEC / 3600, days: INVITE_TTL_SEC / 86400 };
 }
 
-function redeemInvite_(code, labelHint) {
-  const key = 'inv_' + String(code || '').trim();
+/** iPhoneのホーム画面のアプリへ登録を移すための6桁コード（10分・1回だけ） */
+function createShortCode_(me) {
+  const t = newInvite_(me, 'phone', 600);
+  return { code: t.short, minutes: 10 };
+}
+
+function redeemShort_(code) {
   const cache = CacheService.getScriptCache();
-  const raw = cache.get(key);
-  if (!raw) throw new Error('bad_invite');
-  const inv = JSON.parse(raw);
-  const label = inv.label === 'widget' || labelHint === 'widget' ? 'widget' : 'phone';
+  // 総当たり対策：1時間で10回まちがえたら、しばらく受け付けない
+  const fails = Number(cache.get('sc_fail') || 0);
+  if (fails >= 10) throw new Error('too_many');
+  code = String(code || '').replace(/[^0-9]/g, '');
+  if (code.length !== 6 || !ticketGet_('sc_' + code)) { cache.put('sc_fail', String(fails + 1), 3600); throw new Error('bad_code'); }
+  return redeemInvite_(code, 'phone', 'sc_');
+}
+
+function redeemInvite_(code, labelHint, prefix) {
+  const key = (prefix || 'inv_') + String(code || '').trim();
+  const cache = CacheService.getScriptCache();
   const lock = LockService.getScriptLock(); lock.waitLock(10000);
   try {
-    if (!cache.get(key)) throw new Error('bad_invite');
-    cache.remove(key);
+    const inv = ticketGet_(key);
+    if (!inv) throw new Error(prefix === 'sc_' ? 'bad_code' : 'bad_invite');
+    const label = inv.label === 'widget' || labelHint === 'widget' ? 'widget' : 'phone';
+    ticketDel_(key); ticketDel_(inv.pair);
     const sh = sheet_('devices');
     // 同じ人の同じ種類の古い端末は無効化（機種変更・再連携）
     rows_('devices').forEach(r => {

@@ -49,6 +49,7 @@ const ICON = {
 };
 
 const ERR = {
+  too_many: '何度もまちがえたため、10分ほど待ってからやり直してください。',
   not_registered: 'この端末は登録されていません。',
   bad_invite: '招待リンクの期限が切れているか、すでに使われています。もう一度リンクを作ってもらってください。',
   unreadable: 'うまく読み取れませんでした。',
@@ -158,10 +159,29 @@ function entryRow(e) {
 /* ---------- 画面：未登録 ---------- */
 function renderNotRegistered(msg) {
   if (!msg && isIOS() && isStandalone()) {
-    // iPhoneのホーム画面のアプリは、Safariと登録を共有しない
-    $app.innerHTML = '<div class="screen"><div class="center">' + appIcon(96) +
-      '<div class="b" style="font-size:18px">ホーム画面に追加し直してください</div>' +
-      '<div class="sub" style="line-height:1.8;text-align:left">1. このアイコンをホーム画面から削除<br>2. Safari（いつものブラウザ）で<br>　iwasaki09.github.io/futaribun を開く<br>3. もう一度「ホーム画面に追加」</div></div></div>';
+    // iPhoneのホーム画面のアプリは、ブラウザと登録を共有しない → 6桁のコードで移す
+    $app.innerHTML = '<div class="screen"><div class="center">' + appIcon(80) +
+      '<div class="b" style="font-size:18px">6桁のコードを入れてください</div>' +
+      '<div class="sub s13" style="line-height:1.8">LINEで届いた招待の文にある6桁のコード、<br>またはブラウザで開いたふたりぶんの<br>［ホーム画面のアプリで使う］で出るコードです</div>' +
+      '<input id="sc" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="000000" style="width:200px;height:56px;border:1.5px solid var(--border);border-radius:14px;text-align:center;font-size:28px;letter-spacing:8px;font-weight:700">' +
+      '<button class="btn primary" id="scOk" style="max-width:280px">登録する</button><div id="scMsg" class="s12 tred"></div></div></div>';
+    const inp = document.getElementById('sc');
+    const go2 = async () => {
+      const code = inp.value.replace(/[^0-9]/g, '');
+      if (code.length !== 6) { document.getElementById('scMsg').textContent = '6桁の数字を入れてください'; return; }
+      document.getElementById('scOk').disabled = true;
+      try {
+        const r = await api('redeemShort', { code });
+        S.token = r.token; S.me = r.person; S.people = r.people;
+        lsSet('fb_token', r.token); lsSet('fb_me', r.person);
+        toast(nm(r.person) + 'として登録しました'); renderHome();
+      } catch (e) {
+        document.getElementById('scOk').disabled = false;
+        document.getElementById('scMsg').textContent = String(e.message) === 'bad_code' ? 'コードが違うか、期限が切れています' : errMsg(e);
+      }
+    };
+    document.getElementById('scOk').onclick = go2;
+    inp.addEventListener('input', () => { if (inp.value.replace(/[^0-9]/g, '').length === 6) go2(); });
     return;
   }
   $app.innerHTML = '<div class="screen"><div class="center">' + appIcon(96) +
@@ -205,6 +225,7 @@ function drawHome(d) {
     '<div class="meter"><div style="width:' + pct(d.k, Math.max(budget, d.total)) + '%;background:#5B93F0"></div><div style="width:' + pct(d.m, Math.max(budget, d.total)) + '%;background:#F0A060"></div></div>' +
     '<span class="s12 sub">使った額 ' + yen(d.total) + '（あと' + daysLeft() + '日）</span>' + carryLine(d) + '</div>' +
     '<div class="grid2">' + personCard('k', d.k, d.budget.k, budgetNote(d, 'k')) + personCard('m', d.m, d.budget.m, budgetNote(d, 'm')) + '</div>' +
+    (isIOS() && !isStandalone() ? '<button class="btn sm ghost" data-act="shortcode" style="border-color:var(--k);color:var(--k);font-weight:700">ホーム画面のアプリで使う（6桁のコードを出す）</button>' : '') +
     '<div class="grid2"><button class="big-btn primary" data-act="capture">' + ICON.cam('#FFFFFF') + '撮影する</button>' +
     '<button class="big-btn outline" data-act="manual">' + ICON.pen('#1F2328') + '手入力</button></div>' +
     '<div class="between"><h2 class="h2" style="font-size:15px">最近の明細 <span class="s11 sub" style="font-weight:400">押すと詳細・修正</span></h2><button data-go="result" style="border:none;background:none;color:var(--k);font-size:13px">すべて見る</button></div>' +
@@ -444,6 +465,19 @@ async function share() {
   } catch (e) { if (e && e.name !== 'AbortError') toast(errMsg(e)); }
 }
 
+/* ---------- iPhone：ホーム画面のアプリへ登録を移す ---------- */
+async function showShortCode() {
+  loading('コードを作っています');
+  try {
+    const r = await api('shortcode');
+    const d = dialog('<div class="b s15">ホーム画面のアプリで使うコード</div>' +
+      '<div style="font-size:40px;font-weight:700;letter-spacing:10px;text-align:center;padding:8px 0">' + esc(r.code) + '</div>' +
+      '<div class="s12 sub" style="line-height:1.7">1. ホーム画面に「ふたりぶん」を追加していなければ、共有ボタン →「ホーム画面に追加」で追加<br>2. ホーム画面のアイコンから開いて、このコードを入れる<br>（' + r.minutes + '分有効・1回だけ。入れると、このブラウザでは使えなくなります）</div>' +
+      '<button class="btn sm ghost" id="no">閉じる</button>');
+    d.querySelector('#no').onclick = closeDialog;
+  } catch (e) { closeDialog(); toast(errMsg(e)); }
+}
+
 /* ---------- 交際費を追加で入れる ---------- */
 function openTopup() {
   const d = S.monthData; if (!d) return;
@@ -585,10 +619,12 @@ async function invite(person) {
     // LINEで押したときも、いつも使っているブラウザで開くようにする（LINEの中のブラウザだと登録が残らない）
     const url = location.origin + location.pathname + '?invite=' + r.code + '&openExternalBrowser=1';
     const self = person === S.me;
-    const text = self ? 'ふたりぶん：新しいスマホで開いてください（' + r.hours + '時間有効・1回だけ）\n' + url
-      : 'ふたりぶん（2人の交際費アプリ）\nこのリンクを開くだけで使えます（' + r.hours + '時間有効）\n' + url;
+    const codeLine = r.short ? '\n\niPhoneでホーム画面に「ふたりぶん」があるときは、アイコンから開いてこのコードを入れるだけでOK：' + r.short : '';
+    const text = (self ? 'ふたりぶん：新しいスマホで開いてください' : 'ふたりぶん（2人の交際費アプリ）\nこのリンクを開くだけで使えます') +
+      '（' + r.days + '日間有効・1回だけ）\n' + url + codeLine;
     const d = dialog('<div class="b s15">' + (self ? '新しいスマホ用のリンク' : nm(person) + 'への招待リンク') + '</div>' +
-      '<div class="s12 sub" style="line-height:1.6">' + (self ? '新しいスマホでこのリンクを開くと移行できます。古いスマホは使えなくなります。' : 'LINEなどで送ってください。開くだけで登録されます。') + r.hours + '時間有効・1回だけ使えます。</div>' +
+      '<div class="s12 sub" style="line-height:1.6">' + (self ? '新しいスマホでこのリンクを開くと移行できます。古いスマホは使えなくなります。' : 'LINEなどで送ってください。開くだけで登録されます。') + r.days + '日間有効・1回だけ使えます。' +
+      (r.short ? '<br>iPhoneのホーム画面のアプリで入れるコード：<b style="font-size:16px;letter-spacing:2px">' + esc(r.short) + '</b>（送る文にも入っています）' : '') + '</div>' +
       '<button class="btn sm primary" id="sh">送る（共有）</button><button class="btn sm ghost" id="cp">コピー</button><button class="btn sm ghost" id="no">閉じる</button>');
     d.querySelector('#no').onclick = closeDialog;
     d.querySelector('#cp').onclick = async () => { try { await navigator.clipboard.writeText(text); toast('コピーしました'); } catch (e) { toast('コピーできませんでした'); } };
@@ -602,7 +638,7 @@ async function linkFliphome() {
     closeDialog();
     const q = 'code=' + encodeURIComponent(r.code) + '&api=' + encodeURIComponent(API_URL) + '&app=' + encodeURIComponent(location.origin + location.pathname);
     const href = 'intent://futaribun?' + q + '#Intent;scheme=fliphome;package=com.iwasaki.fliphome;end';
-    const d = dialog('<div class="b s15">fliphomeと連携</div><div class="s12 sub" style="line-height:1.6">下のボタンを押すとfliphomeが開き、「ふたりぶんと連携しました」と出れば完了です。（' + r.hours + '時間有効）</div>' +
+    const d = dialog('<div class="b s15">fliphomeと連携</div><div class="s12 sub" style="line-height:1.6">下のボタンを押すとfliphomeが開き、「ふたりぶんと連携しました」と出れば完了です。</div>' +
       '<a class="btn sm primary" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="' + esc(href) + '">fliphomeを開いて連携する</a><button class="btn sm ghost" id="no">閉じる</button>');
     d.querySelector('#no').onclick = closeDialog;
   } catch (e) { closeDialog(); toast(errMsg(e)); }
@@ -701,6 +737,7 @@ document.addEventListener('click', ev => {
     case 'addCat': return editCat(-1);
     case 'fliphome': return linkFliphome();
     case 'topup': return openTopup();
+    case 'shortcode': return showShortCode();
   }
 });
 
