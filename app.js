@@ -45,6 +45,9 @@ const ICON = {
   home: c => '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="' + c + '" stroke-width="1.8" aria-hidden="true"><path d="M4 11l8-7 8 7v9H4z"/></svg>',
   chart: c => '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="' + c + '" stroke-width="1.8" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>',
   box: c => '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="' + c + '" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M4 8l8-4 8 4v9l-8 4-8-4z"/><path d="M4 8l8 4 8-4M12 12v9"/></svg>',
+  grid: c => '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="' + c + '" stroke-width="1.8" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg>',
+  bag: c => '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="' + c + '" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M5 8h14l-1 12H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg>',
+  gear: c => '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="' + c + '" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
   menu: c => '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="' + c + '" stroke-width="1.8" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
   up: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>',
   down: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>'
@@ -107,11 +110,16 @@ function closeSheet() { const d = document.getElementById('sht'); if (d) d.remov
 function loading(msg) {
   return dialog('<div class="spin"></div><div class="b s15" style="text-align:center">' + esc(msg) + '</div>');
 }
+/** 下のタブは機能ごと（交際費／引っ越し）。左端の「トップ」で機能を選ぶ画面に戻る */
 function tabs(on) {
-  const b = (key, label, icon) => '<button data-go="' + key + '" class="' + (on === key ? 'on' : '') + '">' + icon('currentColor') + label + '</button>';
-  const list = [b('home', 'ホーム', ICON.home), b('result', '月の結果', ICON.chart)];
-  if (moveTabOn()) list.push(b('move', '引っ越し', ICON.box));
-  list.push(b('settings', '設定', ICON.menu));
+  const b = (key, label, icon, cur) => '<button data-go="' + key + '" class="' + (cur ? 'on' : '') + '">' + icon('currentColor') + label + '</button>';
+  let list;
+  if (on === 'move' || on === 'moveSettings') {
+    const f = on === 'move' && S.moveCat !== '日用品', d = on === 'move' && S.moveCat === '日用品';
+    list = [b('top', 'トップ', ICON.grid), b('moveF', '家具家電', ICON.box, f), b('moveD', '日用品', ICON.bag, d), b('moveSettings', '設定', ICON.menu, on === 'moveSettings')];
+  } else {
+    list = [b('top', 'トップ', ICON.grid), b('home', 'ホーム', ICON.home, on === 'home'), b('result', '月の結果', ICON.chart, on === 'result'), b('settings', '設定', ICON.menu, on === 'settings')];
+  }
   return '<nav class="tabs" style="grid-template-columns:repeat(' + list.length + ',minmax(0,1fr))">' + list.join('') + '</nav>';
 }
 function bar(title, back) {
@@ -204,6 +212,7 @@ function appIcon(size) {
 /* ---------- 画面：ホーム ---------- */
 async function renderHome() {
   S.screen = 'home';
+  enterSub(); lsSet('fb_space', 'kosai');
   const d = S.summary;
   if (!d) { $app.innerHTML = '<div class="screen"><div class="center"><div class="spin"></div></div>' + tabs('home') + '</div>'; }
   else drawHome(d);
@@ -406,7 +415,7 @@ function saveManual() {
 
 /* ---------- 画面：月の結果 ---------- */
 async function renderResult() {
-  S.screen = 'result';
+  S.screen = 'result'; lsSet('fb_space', 'kosai');
   enterSub();
   if (!S.monthData || S.monthData.month !== S.month) { const c = cacheGet('month_' + S.month); if (c) S.monthData = c; }
   if (!S.monthData || S.monthData.month !== S.month) $app.innerHTML = '<div class="screen"><div class="center"><div class="spin"></div></div>' + tabs('result') + '</div>';
@@ -553,19 +562,44 @@ function delEntry() {
 }
 
 /* ---------- 画面：設定 ---------- */
-async function renderSettings() {
-  S.screen = 'settings';
+/** 設定は3つ：settings＝交際費の設定、moveSettings＝引っ越しの設定、common＝トップの歯車（共通の設定） */
+async function renderSettings(kind) {
+  S.screen = kind || 'settings';
   enterSub();
-  if (!S.settings) $app.innerHTML = '<div class="screen"><div class="center"><div class="spin"></div></div>' + tabs('settings') + '</div>';
+  if (S.screen === 'settings') lsSet('fb_space', 'kosai'); else if (S.screen === 'moveSettings') lsSet('fb_space', 'move');
+  const tb = S.screen === 'common' ? '' : tabs(S.screen);
+  if (!S.settings) $app.innerHTML = '<div class="screen"><div class="center"><div class="spin"></div></div>' + tb + '</div>';
   else drawSettings();
-  try { S.settings = await api('settings'); S.people = S.settings.people; cacheSet('settings', S.settings); if (S.screen === 'settings') drawSettings(); }
+  const kindNow = S.screen;
+  try { S.settings = await api('settings'); S.people = S.settings.people; cacheSet('settings', S.settings); if (S.screen === kindNow) drawSettings(); }
   catch (e) { if (!S.token) return renderNotRegistered(); toast(errMsg(e)); }
 }
 function drawSettings() {
-  const st = S.settings;
+  const st = S.settings, kind = S.screen;
   const other = S.me === 'k' ? 'm' : 'k';
-  $app.innerHTML = '<div class="screen"><div class="body" style="gap:10px">' +
-    '<h1 style="margin:0 0 4px;font-size:20px">設定</h1>' +
+  const h = t => '<h2 class="s12 sub" style="margin:8px 0 0;font-weight:500">' + t + '</h2>';
+  let body;
+  if (kind === 'common') {
+    const mv = moveSet(st);
+    body = '<div class="screen">' + bar('設定', 'top') + '<div class="body" style="gap:10px">' +
+      h('画面の明るさ（この端末だけ）') + '<div class="seg">' +
+      [['auto', '自動'], ['light', 'ライト'], ['dark', 'ダーク']].map(o => '<button data-theme-pick="' + o[0] + '" class="' + (themePref() === o[0] ? 'on' : '') + '">' + o[1] + '</button>').join('') + '</div>' +
+      '<span class="s11 sub" style="padding:0 4px">自動は、スマホのダークモードの設定に合わせます。</span>' +
+      h('使う機能') + '<div class="card"><div class="field"><span>交際費</span><span class="s12 sub">いつも使う</span></div>' +
+      '<div class="field"><div class="col" style="gap:2px"><span>引っ越し</span><span class="s11 sub">オフにするとトップに出なくなります。データは消えません</span></div>' +
+      '<button class="switch ' + (mv.tab ? 'on' : '') + '" role="switch" aria-checked="' + mv.tab + '" aria-label="引っ越しを使う" data-act="moveTab"><span></span></button></div></div>' +
+      h('端末') + '<div class="card">' +
+      // 相手が登録済みなら「登録し直す」（スマホを替えた・ホーム画面のアプリで消えたとき用）、まだなら「招待する」
+      '<button class="field" style="width:100%;background:none;border-left:none;border-right:none;border-top:none;text-align:left" data-invite="' + other + '"><span>' +
+      (st.registered && st.registered[other] ? nm(other) + 'のスマホを登録し直す' : nm(other) + 'を招待する') + '</span><span class="s12 sub">コードを出す ›</span></button>' +
+      '<button class="field" style="width:100%;background:none;border:none;text-align:left" data-invite="' + S.me + '"><span>自分の新しいスマホを追加（機種変更）</span><span class="s12 sub">›</span></button>' +
+      (isAndroid() && S.me === 'k' ? '<button class="field" style="width:100%;background:none;border-left:none;border-right:none;border-bottom:none;text-align:left" data-act="fliphome"><span>fliphomeのウィジェットと連携</span><span class="s12 sub">›</span></button>' : '') +
+      '</div><span class="s11 sub" style="padding:0 4px">この端末：' + nm(S.me) + '</span></div></div>';
+  } else if (kind === 'moveSettings') {
+    body = '<div class="screen"><div class="body" style="gap:10px"><h1 style="margin:0 0 4px;font-size:20px">引っ越しの設定</h1>' + moveSettings(st) + '</div>' + tabs('moveSettings') + '</div>';
+  } else {
+    body = '<div class="screen"><div class="body" style="gap:10px">' +
+    '<h1 style="margin:0 0 4px;font-size:20px">交際費の設定</h1>' +
     '<h2 class="s12 sub" style="margin:4px 0 0;font-weight:500">予算</h2><div class="card">' +
     '<div class="field"><label for="bk" class="row" style="gap:6px"><span class="dot k"></span>こうへいが出す額（月）</label><input id="bk" inputmode="numeric" value="' + st.budget.k + '"></div>' +
     '<div class="field"><label for="bm" class="row" style="gap:6px"><span class="dot m"></span>まありが出す額（月）</label><input id="bm" inputmode="numeric" value="' + st.budget.m + '"></div>' +
@@ -579,25 +613,16 @@ function drawSettings() {
       '<button class="icon-btn" style="width:36px;height:36px" aria-label="上へ" data-cup="' + i + '">' + ICON.up + '</button>' +
       '<button class="icon-btn" style="width:36px;height:36px" aria-label="下へ" data-cdown="' + i + '">' + ICON.down + '</button>' +
       '<button style="border:none;background:none;color:var(--sub);font-size:12px;height:36px" data-cedit="' + i + '">編集</button></div>').join('') + '</div>' +
-    '<h2 class="s12 sub" style="margin:8px 0 0;font-weight:500">画面の明るさ（この端末だけ）</h2><div class="seg">' +
-    [['auto', '自動'], ['light', 'ライト'], ['dark', 'ダーク']].map(o => '<button data-theme-pick="' + o[0] + '" class="' + (themePref() === o[0] ? 'on' : '') + '">' + o[1] + '</button>').join('') + '</div>' +
-    '<span class="s11 sub" style="padding:0 4px">自動は、スマホのダークモードの設定に合わせます。</span>' +
-    moveSettings(st) +
-    '<h2 class="s12 sub" style="margin:8px 0 0;font-weight:500">端末</h2><div class="card">' +
-    // 相手が登録済みなら「登録し直す」（スマホを替えた・ホーム画面のアプリで消えたとき用）、まだなら「招待する」
-    '<button class="field" style="width:100%;background:none;border-left:none;border-right:none;border-top:none;text-align:left" data-invite="' + other + '"><span>' +
-    (st.registered && st.registered[other] ? nm(other) + 'のスマホを登録し直す' : nm(other) + 'を招待する') + '</span><span class="s12 sub">コードを出す ›</span></button>' +
-    '<button class="field" style="width:100%;background:none;border:none;text-align:left" data-invite="' + S.me + '"><span>自分の新しいスマホを追加（機種変更）</span><span class="s12 sub">›</span></button>' +
-    (isAndroid() && S.me === 'k' ? '<button class="field" style="width:100%;background:none;border-left:none;border-right:none;border-bottom:none;text-align:left" data-act="fliphome"><span>fliphomeのウィジェットと連携</span><span class="s12 sub">›</span></button>' : '') +
-    '</div><span class="s11 sub" style="padding:0 4px">この端末：' + nm(S.me) + '</span>' +
+    '<span class="s11 sub" style="padding:0 4px">画面の明るさ・端末の登録・使う機能は、トップの右上の歯車にあります。</span>' +
     '</div>' + tabs('settings') + '</div>';
+  }
+  $app.innerHTML = body;
   const saveB = async () => {
     const k = Number($app.querySelector('#bk').value.replace(/[^\d]/g, '')), m = Number($app.querySelector('#bm').value.replace(/[^\d]/g, ''));
     try { st.budget = await api('budget', { k, m }); toast('予算を変更しました（今月から）'); drawSettings(); } catch (e) { toast(errMsg(e)); }
   };
-  $app.querySelector('#bk').addEventListener('change', saveB);
-  $app.querySelector('#bm').addEventListener('change', saveB);
-  $app.querySelector('#mvb').addEventListener('change', async e => {
+  if ($app.querySelector('#bk')) { $app.querySelector('#bk').addEventListener('change', saveB); $app.querySelector('#bm').addEventListener('change', saveB); }
+  if ($app.querySelector('#mvb')) $app.querySelector('#mvb').addEventListener('change', async e => {
     const amount = Number(e.target.value.replace(/[^\d]/g, ''));
     try {
       const v = await api('moveBudget', { amount });
@@ -620,11 +645,10 @@ applyTheme();
 function moveSet(st) { return Object.assign({ budget: 1000000, tab: true }, st.move || {}); }
 function moveSettings(st) {
   const mv = moveSet(st);
-  return '<h2 class="s12 sub" style="margin:8px 0 0;font-weight:500">引っ越し</h2><div class="card">' +
-    '<div class="field"><label for="mvb">家具家電の予算</label><input id="mvb" inputmode="numeric" value="' + mv.budget + '"></div>' +
-    '<div class="field"><div class="col" style="gap:2px"><span>引っ越しタブを出す</span><span class="s11 sub">引っ越しが終わったら隠せます。データは消えません</span></div>' +
-    '<button class="switch ' + (mv.tab ? 'on' : '') + '" role="switch" aria-checked="' + mv.tab + '" aria-label="引っ越しタブを出す" data-act="moveTab"><span></span></button></div></div>' +
-    '<div class="between" style="margin-top:8px"><h2 class="s12 sub" style="margin:0;font-weight:500">引っ越しの部屋</h2><button data-act="addRoom" style="height:32px;padding:0 12px;border:1px solid var(--k);border-radius:16px;background:var(--card);color:var(--k);font-size:12px">＋ 追加</button></div>' +
+  return '<h2 class="s12 sub" style="margin:4px 0 0;font-weight:500">予算</h2><div class="card">' +
+    '<div class="field"><label for="mvb">家具家電の予算</label><input id="mvb" inputmode="numeric" value="' + mv.budget + '"></div></div>' +
+    '<span class="s11 sub" style="padding:0 4px">引っ越しが終わったら、トップの歯車の「使う機能」でオフにできます。データは消えません。</span>' +
+    '<div class="between" style="margin-top:8px"><h2 class="s12 sub" style="margin:0;font-weight:500">部屋</h2><button data-act="addRoom" style="height:32px;padding:0 12px;border:1px solid var(--k);border-radius:16px;background:var(--card);color:var(--k);font-size:12px">＋ 追加</button></div>' +
     '<div class="card">' + mvRooms().map((c, i) => '<div class="field" style="padding:6px 8px 6px 16px"><span style="flex:1;display:flex;flex-direction:column;gap:1px"><span>' + esc(c) + '</span><span class="s11 sub">' + roomTabLabel(c) + '</span></span>' +
       '<button class="icon-btn" style="width:36px;height:36px" aria-label="上へ" data-mrup="' + i + '">' + ICON.up + '</button>' +
       '<button class="icon-btn" style="width:36px;height:36px" aria-label="下へ" data-mrdown="' + i + '">' + ICON.down + '</button>' +
@@ -743,48 +767,89 @@ function hasUnsaved() {
   if (S.screen === 'moveCand' && S.candForm && S.candForm.dirty) return true;
   return false;
 }
-/** 引っ越しの画面で戻ったときの行き先（一覧 ← 品目 ← 追加・修正） */
-function moveParent() {
-  if (S.screen === 'moveItem') return 'move';
-  if (S.screen === 'moveCand') return 'moveItem';
-  if (S.screen === 'moveEdit') return S.moveForm && S.moveForm.id ? 'moveItem' : 'move';
-  return '';
+/** 戻ったときの行き先。トップ ← 各機能のホーム ← その先の画面 */
+function parentOf(sc) {
+  switch (sc) {
+    case 'home': case 'move': case 'common': return 'top';
+    case 'result': case 'settings': case 'manual': return 'home';
+    case 'detail': return S.backTo === 'result' ? 'result' : 'home';
+    case 'receipt': return S.draft && S.draft.id ? 'detail' : 'home';
+    case 'moveSettings': case 'moveItem': return 'move';
+    case 'moveCand': return 'moveItem';
+    case 'moveEdit': return S.moveForm && S.moveForm.id ? 'moveItem' : 'move';
+    default: return '';
+  }
 }
 function clearForms() { S.draft = null; S.manual = null; S.moveForm = null; S.candForm = null; }
+let goingTop = false;
 window.addEventListener('popstate', () => {
   if (document.getElementById('dlg') || document.getElementById('sht')) {
     // 開いている確認やシートを閉じるだけにする
     closeDialog(); closeSheet();
-    if (S.screen !== 'home') enterSub();
+    if (S.screen !== 'top') enterSub();
     return;
   }
+  if (goingTop) { goingTop = false; clearForms(); renderTop(); window.scrollTo(0, 0); return; }
+  const up = parentOf(S.screen) || 'top';
   if (hasUnsaved()) {
     enterSub();
     const d = dialog('<div class="b s15">保存せずに戻りますか？</div><div class="s12 sub">入力した内容は消えます。</div>' +
       '<button class="btn sm danger" id="leave">保存せずに戻る</button><button class="btn sm ghost" id="stay">入力を続ける</button>');
     d.querySelector('#stay').onclick = closeDialog;
-    const to = moveParent() || 'home';
-    d.querySelector('#leave').onclick = () => { closeDialog(); clearForms(); go(to); };
+    d.querySelector('#leave').onclick = () => { closeDialog(); clearForms(); go(up); };
     return;
   }
-  const up = moveParent();
-  clearForms();
-  if (up) { closeSheet(); go(up); return; }
-  closeSheet(); renderHome(); window.scrollTo(0, 0);
+  clearForms(); closeSheet();
+  if (up === 'top') { renderTop(); window.scrollTo(0, 0); return; }
+  go(up);
 });
 
 /* ---------- 画面の切り替え ---------- */
 function go(screen) {
   closeSheet();
-  if (screen === 'home') { if (inSub()) { history.back(); return; } renderHome(); window.scrollTo(0, 0); return; }
+  if (screen === 'top') { if (inSub()) { goingTop = true; history.back(); return; } renderTop(); window.scrollTo(0, 0); return; }
   enterSub();
   if (screen === 'home') renderHome();
   else if (screen === 'result') renderResult();
-  else if (screen === 'settings') renderSettings();
+  else if (screen === 'settings' || screen === 'moveSettings' || screen === 'common') renderSettings(screen);
   else if (screen === 'detail') renderDetail();
+  else if (screen === 'moveF' || screen === 'moveD') { S.moveCat = screen === 'moveD' ? '日用品' : '家具家電'; renderMove(); }
   else if (screen === 'move') renderMove();
   else if (screen === 'moveItem') renderMoveItem();
   window.scrollTo(0, 0);
+}
+
+/* ---------- 画面：トップ（機能を選ぶ） ---------- */
+function renderTop() {
+  S.screen = 'top'; lsSet('fb_space', 'top');
+  drawTop();
+  api('summary', { month: thisMonth() }).then(d => { S.summary = d; S.people = d.people; cacheSet('summary', d); if (S.screen === 'top') drawTop(); }).catch(e => { if (!S.token) renderNotRegistered(); });
+  if (moveTabOn() && !mvPending) api('move').then(d => { if (mvPending) return; S.move = d; cacheSet('move', d); if (S.screen === 'top') drawTop(); }).catch(() => {});
+}
+function drawTop() {
+  const d = S.summary, mv = S.move;
+  const card = (go, title, body) => '<button data-go="' + go + '" class="card pad col" style="gap:8px;border:none;text-align:left;width:100%;color:var(--ink)">' +
+    '<div class="between"><span class="b" style="font-size:17px">' + title + '</span><span class="sub" style="font-size:18px">›</span></div>' + body + '</button>';
+  const kosai = d ? '<span class="s12 sub">' + monthLabel(d.month) + 'の残り</span>' +
+    '<div class="row" style="align-items:baseline;gap:6px"><span style="font-size:28px;font-weight:700;' + (d.remaining < 0 ? 'color:var(--red)' : '') + '">' + yen(d.remaining) + '</span><span class="s13 sub">/ ' + yen(d.budget.k + d.budget.m) + '</span></div>' +
+    '<span class="s12"><span class="tk">こうへい ' + yen(d.k) + '</span>　<span class="tm">まあり ' + yen(d.m) + '</span></span>'
+    : '<span class="s13 sub">読み込み中…</span>';
+  let move = '';
+  if (moveTabOn()) {
+    if (mv && mv.totals) {
+      const t = mv.totals[mv.cats[0]], rem = mv.budget - t.expect;
+      const left = mv.items.filter(i => i.status !== 'bought').length;
+      move = card('move', '引っ越し', '<span class="s12 sub">家具家電の予算の残り（見込み）</span>' +
+        '<div class="row" style="align-items:baseline;gap:6px"><span style="font-size:28px;font-weight:700;' + (rem < 0 ? 'color:var(--red)' : '') + '">' + (rem < 0 ? yen(-rem) + ' オーバー' : yen(rem)) + '</span><span class="s13 sub">/ ' + yen(mv.budget) + '</span></div>' +
+        '<span class="s12 sub">まだ買っていない物 ' + left + '件' + (t.unknown ? '・金額未定 ' + t.unknown + '件' : '') + '</span>');
+    } else move = card('move', '引っ越し', '<span class="s13 sub">読み込み中…</span>');
+  }
+  $app.innerHTML = '<div class="screen"><div class="body">' +
+    '<div class="between" style="min-height:44px"><h1 style="margin:0;font-size:22px">ふたりぶん</h1>' +
+    '<button class="icon-btn" data-go="common" aria-label="設定">' + ICON.gear('currentColor') + '</button></div>' +
+    card('home', '交際費', kosai) + move +
+    '</div></div>';
+  maybeA2HS();
 }
 
 document.addEventListener('click', ev => {
@@ -874,7 +939,7 @@ document.addEventListener('click', ev => {
     case 'candDel': return delCand();
     case 'moveTab': {
       const st = S.settings, on = !moveSet(st).tab;
-      return api('moveTab', { on }).then(v => { st.move = Object.assign(moveSet(st), { tab: v }); cacheSet('settings', st); drawSettings(); toast(v ? '引っ越しタブを出しました' : '引っ越しタブを隠しました'); }).catch(e => toast(errMsg(e)));
+      return api('moveTab', { on }).then(v => { st.move = Object.assign(moveSet(st), { tab: v }); cacheSet('settings', st); if (!v && lsGet('fb_space') === 'move') lsSet('fb_space', 'top'); drawSettings(); toast(v ? '引っ越しをトップに出しました' : '引っ越しをオフにしました'); }).catch(e => toast(errMsg(e)));
     }
   }
 });
@@ -896,7 +961,7 @@ function sourceLabel(i) {
 }
 const ICON_CHECK = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>';
 async function renderMove() {
-  S.screen = 'move';
+  S.screen = 'move'; lsSet('fb_space', 'move'); lsSet('fb_mvcat', S.moveCat);
   enterSub();
   if (!S.move) S.move = cacheGet('move');
   if (!S.move || !S.move.rooms) $app.innerHTML = '<div class="screen"><div class="center"><div class="spin"></div></div>' + tabs('move') + '</div>';
@@ -943,9 +1008,7 @@ function drawMove() {
         : '<div class="card sub s12" style="padding:10px 14px;background:var(--soft)">まだありません</div>') + '</div>';
   }).join('');
   $app.innerHTML = '<div class="screen"><div class="body">' +
-    '<div class="col" style="gap:2px;min-height:44px;justify-content:center"><span class="s12 sub">2人で登録・合計を確認</span><h1 style="margin:0;font-size:20px">引っ越しの買い物</h1></div>' +
-    '<div class="toggle-group" role="group" aria-label="分類" style="align-self:stretch">' + d.cats.map(x =>
-      '<button style="flex:1;height:34px;font-size:13px" data-mvcat="' + esc(x) + '" class="' + (x === c ? 'on' : '') + '">' + esc(x) + '</button>').join('') + '</div>' +
+    '<div class="col" style="gap:2px;min-height:44px;justify-content:center"><span class="s12 sub">引っ越しの買い物</span><h1 style="margin:0;font-size:20px">' + esc(c) + '</h1></div>' +
     head +
     '<span class="s12 sub" style="padding:0 4px">家具家電＋日用品の見込み <b style="color:var(--ink)">' + yen(d.all.expect) + '</b>（購入済み ' + yen(d.all.bought) + '）</span>' +
     '<div class="between"><h2 class="h2" style="font-size:15px">' + esc(c) + ' <span class="s11 sub" style="font-weight:400">まだ買っていない物 ' + left + '件</span></h2>' +
@@ -1328,7 +1391,7 @@ setTimeout(checkVersion, 3000);
   const q = new URLSearchParams(location.search);
   const inv = q.get('invite'), draft = q.get('draft'), action = q.get('action');
   // アドレスに余計なもの（招待コードや、以前の版が入れた登録情報）を残さない
-  if (inv || draft || action || q.get('u') || location.hash) history.replaceState(null, '', location.pathname);
+  if (inv || draft || action || q.get('u') || q.get('space') || location.hash) history.replaceState(null, '', location.pathname);
   if (inv && /\bLine\//i.test(navigator.userAgent)) {
     // LINEの中のブラウザでは登録しない（招待リンクを使わずに残しておく）
     $app.innerHTML = '<div class="screen"><div class="center">' + appIcon(96) +
@@ -1358,9 +1421,14 @@ setTimeout(checkVersion, 3000);
     try { const d = await api('draft', { id: draft }); S.draft = { store: d.store, date: d.date, total: d.total, items: d.items, payer: '' }; return renderReceipt(); }
     catch (e) { toast(errMsg(e)); }
   }
-  if (action === 'manual') return openManual();
+  S.moveCat = lsGet('fb_mvcat') === '日用品' ? '日用品' : '家具家電';
+  if (action === 'manual') { renderHome(); return openManual(); }
   if (action === 'camera') { renderHome(); return openCapture(); }
-  renderHome();
+  // 前回いた機能から始める（fliphomeのウィジェットは ?space=kosai で交際費を開く）
+  const sp = q.get('space') || lsGet('fb_space') || 'top';
+  if (sp === 'move' && moveTabOn()) go('move');
+  else if (sp === 'kosai') go('home');
+  else renderTop();
   // 引っ越しの一覧を裏で先に読んでおく（タブを押したときにすぐ最新に近い表示を出すため）
   setTimeout(() => { if (moveTabOn() && !mvPending) api('move').then(d => { if (!mvPending) { S.move = d; cacheSet('move', d); } }).catch(() => {}); }, 1500);
 })();
