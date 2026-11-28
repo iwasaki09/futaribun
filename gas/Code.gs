@@ -18,7 +18,9 @@ const SHEETS = {
   categories: ['order', 'name'],
   devices: ['token', 'person', 'created_at', 'label', 'revoked'],
   topups: ['id', 'created_at', 'month', 'person', 'amount', 'by', 'deleted'],
-  settings: ['key', 'value']
+  settings: ['key', 'value'],
+  move_items: ['id', 'category', 'name', 'est', 'status', 'chosen', 'memo', 'created_by', 'created_at', 'updated_at'],
+  move_cands: ['id', 'item_id', 'shop', 'name', 'price', 'url', 'memo', 'created_by', 'created_at', 'updated_at']
 };
 
 /* ========== 入口 ========== */
@@ -62,6 +64,16 @@ function route_(b) {
     case 'share': auth_(b.token); return getShareText_(b.month);
     case 'topup': return bumped_(addTopup_(auth_(b.token), b.person, b.amount, b.month));
     case 'topupDelete': auth_(b.token); return bumped_(deleteTopup_(b.id));
+    case 'move': auth_(b.token); return getMove_();
+    case 'moveSave': return moveSaveItem_(auth_(b.token), b.item);
+    case 'moveStatus': auth_(b.token); return moveStatus_(b.id, b.status);
+    case 'moveDelete': auth_(b.token); return moveDeleteItem_(b.id);
+    case 'candSave': return moveSaveCand_(auth_(b.token), b.cand);
+    case 'candDelete': auth_(b.token); return moveDeleteCand_(b.id);
+    case 'candPick': auth_(b.token); return movePick_(b.itemId, b.candId);
+    case 'linkInfo': auth_(b.token); return linkInfo_(b.url);
+    case 'moveBudget': auth_(b.token); return moveBudget_(b.amount);
+    case 'moveTab': auth_(b.token); return moveTab_(b.on);
     default: throw new Error('unknown_api');
   }
 }
@@ -105,6 +117,10 @@ function sheet_(name) {
       sh.getRange(2, 1, DEFAULT_CATEGORIES.length, 2).setValues(DEFAULT_CATEGORIES.map((c, i) => [String(i + 1), c]));
     }
     if (name === 'budgets') sh.appendRow(['2000-01', String(DEFAULT_BUDGET), String(DEFAULT_BUDGET)]);
+    if (name === 'move_items') {
+      const t = now_();
+      sh.getRange(2, 1, MOVE_SEED.length, 10).setValues(MOVE_SEED.map(x => [Utilities.getUuid(), '家具家電', x[0], x[1], 'consider', '', x[2], 'k', t, t]));
+    }
   }
   MEMO.sh[name] = sh;
   return sh;
@@ -258,7 +274,8 @@ function getSettings_() {
   // スマホを登録済みの人（招待ボタンを出すかどうかに使う）
   const registered = {};
   rows_('devices').forEach(r => { if (String(r.label) === 'phone' && String(r.revoked) !== 'true') registered[r.person] = true; });
-  return { budget: getBudget_(thisMonth_()), categories: getCategories_(), payerTracking: setting_('payer_tracking') === 'true', people: PEOPLE, registered: registered };
+  return { budget: getBudget_(thisMonth_()), categories: getCategories_(), payerTracking: setting_('payer_tracking') === 'true', people: PEOPLE, registered: registered,
+    move: { budget: moveBudgetValue_(), tab: setting_('move_tab') !== 'false' } };
 }
 
 /** 今月から反映（過去の月はそのまま） */
@@ -601,6 +618,342 @@ function getDraft_(id) {
   const s = CacheService.getScriptCache().get('draft_' + id);
   if (!s) throw new Error('draft_expired');
   return JSON.parse(s);
+}
+
+/* ========== 引っ越し（買う物と金額を2人で登録して合計を見る） ========== */
+// 交際費のデータとは別のシート（move_items・move_cands）に置き、交際費の計算には混ぜない
+
+const MOVE_CATS = ['家具家電', '日用品'];
+const MOVE_STATUS = { consider: 0, decided: 1, bought: 2 }; // 検討中・決定・購入済み（一覧はこの順）
+const MOVE_BUDGET_DEFAULT = 1000000; // 家具家電の予算（1人50万円ずつ）
+// 最初に入れておく品目（LINEのノートの内容）：[名前, だいたいの金額, メモ]
+const MOVE_SEED = [
+  ['冷蔵庫', '100000', 'ニトリ'],
+  ['洗濯機', '150000', 'ニトリ'],
+  ['エアコン', '', 'ネット（楽天かな？）。工事費もかかる'],
+  ['エアコン', '', 'ネット（楽天かな？）。工事費もかかる'],
+  ['エアコン', '', 'ネット（楽天かな？）。工事費もかかる'],
+  ['オーブンレンジ', '30000', 'ニトリ'],
+  ['トースター', '5000', 'ニトリ or アイリスオーヤマのやつ'],
+  ['象印のケトル', '6000', '家電屋'],
+  ['象印の加湿器', '', '確認中'],
+  ['ベッド', '', 'シングル2台、またはセミシングル or シングル or セミダブル'],
+  ['ベッドのフレーム・マットレス・布団', '', ''],
+  ['まありデスク', '', ''],
+  ['まありチェア', '', ''],
+  ['いわさきデスク', '', ''],
+  ['いわさきチェア', '', '']
+];
+
+function num_(v) {
+  const s = String(v == null ? '' : v).replace(/[,，¥円\s]/g, '');
+  if (s === '') return null;
+  const n = Math.round(Number(s));
+  return isFinite(n) ? n : null;
+}
+function moneyIn_(v) {
+  const n = num_(v);
+  if (n == null) return '';
+  if (n < 0 || n > 100000000) throw new Error('bad_amount');
+  return String(n);
+}
+function safeUrl_(u) {
+  u = String(u || '').trim();
+  if (!u) return '';
+  if (!/^https?:\/\/[^\s<>"']+$/i.test(u) || u.length > 2000) throw new Error('bad_url');
+  return u;
+}
+function moveBudgetValue_() { const v = num_(setting_('move_budget')); return v == null ? MOVE_BUDGET_DEFAULT : v; }
+
+/** 一覧と合計（書き込んだあとも、これを返して画面を最新にする） */
+function getMove_() {
+  const cands = {};
+  rows_('move_cands').forEach(r => {
+    if (!r.id) return;
+    (cands[r.item_id] = cands[r.item_id] || []).push({
+      id: String(r.id), shop: String(r.shop), name: String(r.name), price: num_(r.price),
+      url: String(r.url), memo: String(r.memo), by: String(r.created_by), _row: r._row
+    });
+  });
+  const items = rows_('move_items').filter(r => r.id).map(r => {
+    // 候補は安い順（金額なしは最後、同じ金額は登録順）
+    const cs = (cands[r.id] || []).sort((a, b) =>
+      ((a.price == null) - (b.price == null)) || ((a.price || 0) - (b.price || 0)) || (a._row - b._row));
+    cs.forEach(c => { delete c._row; });
+    const chosen = cs.filter(c => c.id === String(r.chosen))[0] || null;
+    const priced = cs.filter(c => c.price != null);
+    const est = num_(r.est);
+    // 品目の金額：選んだ候補 → 未選択なら最安の候補 → だいたいの金額 → 金額未定
+    let amount = null, source = '';
+    if (chosen && chosen.price != null) { amount = chosen.price; source = 'chosen'; }
+    else if (!chosen && priced.length) { amount = priced[0].price; source = 'cheapest'; }
+    else if (est != null) { amount = est; source = 'est'; }
+    const status = MOVE_STATUS.hasOwnProperty(String(r.status)) ? String(r.status) : 'consider';
+    return {
+      id: String(r.id), category: MOVE_CATS.indexOf(String(r.category)) >= 0 ? String(r.category) : MOVE_CATS[0],
+      name: String(r.name), est: est, status: status, chosen: chosen ? chosen.id : '', memo: String(r.memo),
+      by: String(r.created_by), amount: amount, source: source, cands: cs, _row: r._row
+    };
+  }).sort((a, b) => (MOVE_STATUS[a.status] - MOVE_STATUS[b.status]) || (a._row - b._row));
+  items.forEach(i => { delete i._row; });
+  const totals = {};
+  MOVE_CATS.forEach(c => { totals[c] = { expect: 0, decided: 0, unknown: 0, count: 0 }; });
+  items.forEach(i => {
+    const t = totals[i.category];
+    t.count++;
+    if (i.amount == null) { t.unknown++; return; }
+    t.expect += i.amount;
+    if (i.status !== 'consider') t.decided += i.amount;
+  });
+  return {
+    items: items, totals: totals, budget: moveBudgetValue_(), cats: MOVE_CATS,
+    all: { expect: totals[MOVE_CATS[0]].expect + totals[MOVE_CATS[1]].expect, decided: totals[MOVE_CATS[0]].decided + totals[MOVE_CATS[1]].decided },
+    people: PEOPLE
+  };
+}
+
+function moveItemRow_(id) {
+  const r = rows_('move_items').filter(x => x.id && String(x.id) === String(id))[0];
+  if (!r) throw new Error('not_found');
+  return r;
+}
+
+/** 品目の追加・修正（状態と選んだ候補はここでは変えない） */
+function moveSaveItem_(person, it) {
+  it = it || {};
+  const name = String(it.name || '').trim().slice(0, 60);
+  if (!name) throw new Error('no_name');
+  const cat = MOVE_CATS.indexOf(it.category) >= 0 ? it.category : MOVE_CATS[0];
+  const est = moneyIn_(it.est);
+  const memo = String(it.memo || '').trim().slice(0, 200);
+  const lock = LockService.getScriptLock(); lock.waitLock(10000);
+  try {
+    const sh = sheet_('move_items');
+    let id = it.id;
+    if (id) {
+      const r = moveItemRow_(id);
+      sh.getRange(r._row, 2, 1, 3).setValues([[cat, name, est]]);
+      sh.getRange(r._row, 7).setValue(memo);
+      sh.getRange(r._row, 10).setValue(now_());
+    } else {
+      id = Utilities.getUuid();
+      sh.appendRow([id, cat, name, est, 'consider', '', memo, person, now_(), now_()]);
+    }
+    dirty_('move_items');
+    const out = getMove_(); out.savedId = id;
+    return out;
+  } finally { lock.releaseLock(); }
+}
+
+function moveStatus_(id, status) {
+  if (!MOVE_STATUS.hasOwnProperty(String(status))) throw new Error('bad_status');
+  const lock = LockService.getScriptLock(); lock.waitLock(10000);
+  try {
+    const r = moveItemRow_(id);
+    const sh = sheet_('move_items');
+    sh.getRange(r._row, 5).setValue(String(status));
+    sh.getRange(r._row, 10).setValue(now_());
+    dirty_('move_items');
+    return getMove_();
+  } finally { lock.releaseLock(); }
+}
+
+/** 品目を消す（その候補も一緒に消す） */
+function moveDeleteItem_(id) {
+  const lock = LockService.getScriptLock(); lock.waitLock(10000);
+  try {
+    const r = moveItemRow_(id);
+    const csh = sheet_('move_cands');
+    rows_('move_cands').filter(c => String(c.item_id) === String(id)).map(c => c._row)
+      .sort((a, b) => b - a).forEach(row => csh.deleteRow(row));
+    dirty_('move_cands');
+    sheet_('move_items').deleteRow(r._row);
+    dirty_('move_items');
+    return getMove_();
+  } finally { lock.releaseLock(); }
+}
+
+/** 候補の追加・修正 */
+function moveSaveCand_(person, c) {
+  c = c || {};
+  const url = safeUrl_(c.url);
+  const name = String(c.name || '').trim().slice(0, 120);
+  const shop = String(c.shop || '').trim().slice(0, 40);
+  const price = moneyIn_(c.price);
+  const memo = String(c.memo || '').trim().slice(0, 200);
+  if (!name && !url && !shop) throw new Error('no_name');
+  const lock = LockService.getScriptLock(); lock.waitLock(10000);
+  try {
+    const sh = sheet_('move_cands');
+    let id = c.id;
+    if (id) {
+      const r = rows_('move_cands').filter(x => x.id && String(x.id) === String(id))[0];
+      if (!r) throw new Error('not_found');
+      sh.getRange(r._row, 3, 1, 5).setValues([[shop, name, price, url, memo]]);
+      sh.getRange(r._row, 10).setValue(now_());
+    } else {
+      moveItemRow_(c.itemId); // 品目があるか確かめる
+      id = Utilities.getUuid();
+      sh.appendRow([id, String(c.itemId), shop, name, price, url, memo, person, now_(), now_()]);
+    }
+    dirty_('move_cands');
+    return getMove_();
+  } finally { lock.releaseLock(); }
+}
+
+/** 候補を消す（選んでいた候補なら、選択を外して「決定」を「検討中」に戻す） */
+function moveDeleteCand_(id) {
+  const lock = LockService.getScriptLock(); lock.waitLock(10000);
+  try {
+    const r = rows_('move_cands').filter(x => x.id && String(x.id) === String(id))[0];
+    if (!r) throw new Error('not_found');
+    const it = rows_('move_items').filter(x => x.id && String(x.id) === String(r.item_id))[0];
+    if (it && String(it.chosen) === String(id)) {
+      const ish = sheet_('move_items');
+      ish.getRange(it._row, 6).setValue('');
+      if (String(it.status) === 'decided') ish.getRange(it._row, 5).setValue('consider');
+      ish.getRange(it._row, 10).setValue(now_());
+      dirty_('move_items');
+    }
+    sheet_('move_cands').deleteRow(r._row);
+    dirty_('move_cands');
+    return getMove_();
+  } finally { lock.releaseLock(); }
+}
+
+/** 「これにする」：候補を選ぶと「決定」に。candId が空なら選択を外す（「決定」は「検討中」に戻す） */
+function movePick_(itemId, candId) {
+  const lock = LockService.getScriptLock(); lock.waitLock(10000);
+  try {
+    const it = moveItemRow_(itemId);
+    const sh = sheet_('move_items');
+    if (candId) {
+      const c = rows_('move_cands').filter(x => x.id && String(x.id) === String(candId))[0];
+      if (!c || String(c.item_id) !== String(itemId)) throw new Error('not_found');
+      sh.getRange(it._row, 6).setValue(String(candId));
+      if (String(it.status) !== 'bought') sh.getRange(it._row, 5).setValue('decided');
+    } else {
+      sh.getRange(it._row, 6).setValue('');
+      if (String(it.status) === 'decided') sh.getRange(it._row, 5).setValue('consider');
+    }
+    sh.getRange(it._row, 10).setValue(now_());
+    dirty_('move_items');
+    return getMove_();
+  } finally { lock.releaseLock(); }
+}
+
+function moveBudget_(amount) {
+  const n = num_(amount);
+  if (n == null || n < 0 || n > 100000000) throw new Error('bad_amount');
+  setSetting_('move_budget', String(n));
+  return n;
+}
+function moveTab_(on) { setSetting_('move_tab', on ? 'true' : 'false'); return !!on; }
+
+/* ---------- リンクから商品名・店名を取る（金額は取らない） ---------- */
+
+const SHOPS = [
+  ['nitori-net.jp', 'ニトリ'], ['nitori.co.jp', 'ニトリ'], ['rakuten.co.jp', '楽天'], ['r10.to', '楽天'],
+  ['amazon.co.jp', 'Amazon'], ['amzn.asia', 'Amazon'], ['amzn.to', 'Amazon'], ['amazon.com', 'Amazon'],
+  ['shopping.yahoo.co.jp', 'Yahoo!ショッピング'], ['paypaymall.yahoo.co.jp', 'Yahoo!ショッピング'],
+  ['yodobashi.com', 'ヨドバシ'], ['biccamera.com', 'ビックカメラ'], ['ikea.com', 'IKEA'], ['muji.com', '無印良品'],
+  ['kakaku.com', '価格.com'], ['irisplaza.co.jp', 'アイリスプラザ'], ['joshinweb.jp', 'Joshin'], ['ksdenki.com', 'ケーズデンキ'],
+  ['yamada-denkiweb.com', 'ヤマダ電機'], ['edion.com', 'エディオン'], ['lowya.com', 'LOWYA'], ['zojirushi.co.jp', '象印'],
+  ['mercari.com', 'メルカリ'], ['jp.mercari.com', 'メルカリ'], ['qoo10.jp', 'Qoo10'], ['dinos.co.jp', 'ディノス'],
+  ['belluna.jp', 'ベルーナ'], ['francfranc.com', 'Francfranc'], ['shop-list.com', 'SHOPLIST'], ['askul.co.jp', 'アスクル'],
+  ['lohaco.yahoo.co.jp', 'LOHACO'], ['bic-camera.com', 'ビックカメラ'], ['nojima.co.jp', 'ノジマ'], ['coopnet.jp', 'コープ']
+];
+
+function shopFromUrl_(url) {
+  const m = String(url).match(/^https?:\/\/([^\/?#:]+)/i);
+  if (!m) return '';
+  const host = m[1].toLowerCase().replace(/^www\./, '');
+  for (let i = 0; i < SHOPS.length; i++) {
+    const d = SHOPS[i][0];
+    if (host === d || host.slice(-(d.length + 1)) === '.' + d) return SHOPS[i][1];
+  }
+  return host;
+}
+
+function linkInfo_(url) {
+  url = safeUrl_(url);
+  if (!url) throw new Error('bad_url');
+  const shop = shopFromUrl_(url);
+  let name = '';
+  try {
+    const res = UrlFetchApp.fetch(url, {
+      muteHttpExceptions: true, followRedirects: true,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
+        'Accept-Language': 'ja,en;q=0.8'
+      }
+    });
+    if (res.getResponseCode() < 400) name = cleanTitle_(titleFromHtml_(decodePage_(res)), shop);
+  } catch (e) { console.error('linkInfo', String(e)); }
+  return { name: name, shop: shop };
+}
+
+/** ページの文字コード（Shift_JIS・EUC-JPなど）に合わせて読む */
+function decodePage_(res) {
+  const blob = res.getBlob();
+  const h = res.getHeaders() || {};
+  const ct = String(h['Content-Type'] || h['content-type'] || '');
+  let cs = (ct.match(/charset=["']?([\w-]+)/i) || [])[1] || '';
+  if (!cs) {
+    const head = blob.getDataAsString('ISO-8859-1').slice(0, 4000);
+    cs = (head.match(/<meta[^>]+charset=["']?([\w-]+)/i) || [])[1] || 'UTF-8';
+  }
+  cs = cs.toLowerCase();
+  if (/^(shift[_-]?jis|sjis|x-sjis|ms_?kanji|cp932|windows-31j)$/.test(cs)) cs = 'Windows-31J';
+  else if (/^(euc-jp|x-euc-jp|eucjp)$/.test(cs)) cs = 'EUC-JP';
+  else if (/^utf-?8$/.test(cs)) cs = 'UTF-8';
+  try { return blob.getDataAsString(cs); } catch (e) { return blob.getDataAsString('UTF-8'); }
+}
+
+function titleFromHtml_(html) {
+  html = String(html || '').slice(0, 400000);
+  const metas = html.match(/<meta\b[^>]*>/gi) || [];
+  const attr = (tag, a) => { const m = tag.match(new RegExp('\\b' + a + '\\s*=\\s*("([^"]*)"|\'([^\']*)\')', 'i')); return m ? (m[2] != null ? m[2] : m[3]) : ''; };
+  for (let i = 0; i < metas.length; i++) {
+    const key = (attr(metas[i], 'property') || attr(metas[i], 'name')).toLowerCase();
+    if (key === 'og:title' || key === 'twitter:title') { const v = attr(metas[i], 'content'); if (v.trim()) return v; }
+  }
+  const t = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  return t ? t[1] : '';
+}
+
+function decodeEntities_(s) {
+  const named = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', yen: '¥', times: '×', hellip: '…', ndash: '–', mdash: '—', laquo: '«', raquo: '»', middot: '・' };
+  return String(s).replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) => {
+    if (e[0] === '#') { const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10); return isFinite(n) && n > 0 && n < 0x110000 ? String.fromCodePoint(n) : ''; }
+    const v = named[e.toLowerCase()]; return v != null ? v : m;
+  });
+}
+
+/** 店の名前や「通販」などの飾りを外す */
+function cleanTitle_(t, shop) {
+  t = decodeEntities_(t).replace(/<[^>]*>/g, '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (shop === '楽天') t = t.replace(/^【楽天市場】\s*/, '').replace(/\s*[：:][^：:]*$/, '');
+  if (shop === 'Amazon') {
+    t = t.replace(/^Amazon(\.co\.jp)?\s*[:：|]\s*/i, '');
+    if (/\s:\s/.test(t)) t = t.replace(/\s:\s[^:]*$/, '');
+    t = t.replace(/\s*\|\s*Amazon[^|]*$/i, '');
+  }
+  if (shop === 'ニトリ') t = t.replace(/\s*[|｜]\s*ニトリ.*$/, '').replace(/\s*通販\s*$/, '');
+  if (shop === 'Yahoo!ショッピング') t = t.replace(/\s*[-|｜]\s*Yahoo!ショッピング.*$/, '');
+  t = t.replace(/\s*[|｜]\s*(公式|通販|オンラインショップ)[^|｜]*$/, '').trim();
+  // ロボット確認のページなど、商品名でないものは使わない
+  if (!t || /^(amazon(\.co\.jp)?|楽天市場|ニトリネット.*|yahoo!ショッピング|robot check|access denied|attention required.*|403 forbidden|404 not found|ページが見つかりません.*|アクセスが集中.*)$/i.test(t)) return '';
+  return t.slice(0, 120);
+}
+
+/** エディタから実行：引っ越しの集計と、商品名の取得を確かめる（ログに出る） */
+const MOVE_TEST_URLS = [];
+function testMove() {
+  MEMO = {};
+  const d = getMove_();
+  Logger.log('items=' + d.items.length + ' 家具家電 見込み=' + d.totals['家具家電'].expect + ' 未定=' + d.totals['家具家電'].unknown + ' 予算=' + d.budget);
+  MOVE_TEST_URLS.forEach(u => { Logger.log(u + ' => ' + JSON.stringify(linkInfo_(u))); });
 }
 
 /* ========== 共有テキスト ========== */
