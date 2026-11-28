@@ -6,7 +6,8 @@ const $app = document.getElementById('app');
 const S = {
   token: lsGet('fb_token'), me: lsGet('fb_me'), people: { k: 'こうへい', m: 'まあり' },
   screen: 'home', month: thisMonth(), summary: null, monthData: null, settings: null,
-  draft: null, entry: null, manual: null, filter: 'all', backTo: 'home'
+  draft: null, entry: null, manual: null, filter: 'all', backTo: 'home',
+  move: null, moveCat: '家具家電', moveItemId: '', moveForm: null, candForm: null
 };
 
 /* ---------- 小物 ---------- */
@@ -43,6 +44,7 @@ const ICON = {
   share: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#1F2328" stroke-width="1.8" aria-hidden="true"><path d="M12 15V4M8 8l4-4 4 4M5 13v7h14v-7"/></svg>',
   home: c => '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="' + c + '" stroke-width="1.8" aria-hidden="true"><path d="M4 11l8-7 8 7v9H4z"/></svg>',
   chart: c => '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="' + c + '" stroke-width="1.8" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>',
+  box: c => '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="' + c + '" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M4 8l8-4 8 4v9l-8 4-8-4z"/><path d="M4 8l8 4 8-4M12 12v9"/></svg>',
   menu: c => '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="' + c + '" stroke-width="1.8" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
   up: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5C6066" stroke-width="2" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>',
   down: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5C6066" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>'
@@ -58,7 +60,11 @@ const ERR = {
   api_no_credit: '読み取り機能のクレジットが足りません。',
   api_error: '読み取りサービスにつながりませんでした。',
   draft_expired: '読み取り結果の有効期限（6時間）が切れました。もう一度読み取ってください。',
-  network: '通信できませんでした。電波の良い場所でもう一度お試しください。'
+  network: '通信できませんでした。電波の良い場所でもう一度お試しください。',
+  not_found: 'すでに削除されています。画面を開き直してください。',
+  bad_url: 'リンクの形が正しくありません。',
+  no_name: '名前を入れてください。',
+  bad_amount: '金額が正しくありません。'
 };
 function errMsg(e) { const k = String(e && e.message || e); return ERR[k] || ('エラー：' + k); }
 
@@ -103,7 +109,10 @@ function loading(msg) {
 }
 function tabs(on) {
   const b = (key, label, icon) => '<button data-go="' + key + '" class="' + (on === key ? 'on' : '') + '">' + icon(on === key ? '#1F2328' : '#5C6066') + label + '</button>';
-  return '<nav class="tabs">' + b('home', 'ホーム', ICON.home) + b('result', '月の結果', ICON.chart) + b('settings', '設定', ICON.menu) + '</nav>';
+  const list = [b('home', 'ホーム', ICON.home), b('result', '月の結果', ICON.chart)];
+  if (moveTabOn()) list.push(b('move', '引っ越し', ICON.box));
+  list.push(b('settings', '設定', ICON.menu));
+  return '<nav class="tabs" style="grid-template-columns:repeat(' + list.length + ',minmax(0,1fr))">' + list.join('') + '</nav>';
 }
 function bar(title, back) {
   return '<div class="bar"><button class="icon-btn" aria-label="戻る" data-go="' + (back || 'home') + '">' + ICON.back + '</button><h1>' + esc(title) + '</h1></div>';
@@ -570,6 +579,7 @@ function drawSettings() {
       '<button class="icon-btn" style="width:36px;height:36px" aria-label="上へ" data-cup="' + i + '">' + ICON.up + '</button>' +
       '<button class="icon-btn" style="width:36px;height:36px" aria-label="下へ" data-cdown="' + i + '">' + ICON.down + '</button>' +
       '<button style="border:none;background:none;color:var(--sub);font-size:12px;height:36px" data-cedit="' + i + '">編集</button></div>').join('') + '</div>' +
+    moveSettings(st) +
     '<h2 class="s12 sub" style="margin:8px 0 0;font-weight:500">端末</h2><div class="card">' +
     // 相手が登録済みなら「登録し直す」（スマホを替えた・ホーム画面のアプリで消えたとき用）、まだなら「招待する」
     '<button class="field" style="width:100%;background:none;border-left:none;border-right:none;border-top:none;text-align:left" data-invite="' + other + '"><span>' +
@@ -584,6 +594,23 @@ function drawSettings() {
   };
   $app.querySelector('#bk').addEventListener('change', saveB);
   $app.querySelector('#bm').addEventListener('change', saveB);
+  $app.querySelector('#mvb').addEventListener('change', async e => {
+    const amount = Number(e.target.value.replace(/[^\d]/g, ''));
+    try {
+      const v = await api('moveBudget', { amount });
+      st.move = Object.assign(moveSet(st), { budget: v }); cacheSet('settings', st);
+      if (S.move) { S.move.budget = v; cacheSet('move', S.move); }
+      toast('家具家電の予算を変更しました'); drawSettings();
+    } catch (er) { toast(errMsg(er)); }
+  });
+}
+function moveSet(st) { return Object.assign({ budget: 1000000, tab: true }, st.move || {}); }
+function moveSettings(st) {
+  const mv = moveSet(st);
+  return '<h2 class="s12 sub" style="margin:8px 0 0;font-weight:500">引っ越し</h2><div class="card">' +
+    '<div class="field"><label for="mvb">家具家電の予算</label><input id="mvb" inputmode="numeric" value="' + mv.budget + '"></div>' +
+    '<div class="field"><div class="col" style="gap:2px"><span>引っ越しタブを出す</span><span class="s11 sub">引っ越しが終わったら隠せます。データは消えません</span></div>' +
+    '<button class="switch ' + (mv.tab ? 'on' : '') + '" role="switch" aria-checked="' + mv.tab + '" aria-label="引っ越しタブを出す" data-act="moveTab"><span></span></button></div></div>';
 }
 async function saveCats(list) {
   try { S.settings.categories = await api('categories', { names: list }); if (S.summary) S.summary.categories = S.settings.categories; drawSettings(); }
@@ -658,8 +685,18 @@ function enterSub() { if (!inSub()) history.pushState({ fbSub: 1 }, ''); }
 function hasUnsaved() {
   if (S.screen === 'receipt' && S.draft && S.draft.items && S.draft.items.length) return true;
   if (S.screen === 'manual' && S.manual && (S.manual.amount || S.manual.who || S.manual.category)) return true;
+  if (S.screen === 'moveEdit' && S.moveForm && S.moveForm.dirty) return true;
+  if (S.screen === 'moveCand' && S.candForm && S.candForm.dirty) return true;
   return false;
 }
+/** 引っ越しの画面で戻ったときの行き先（一覧 ← 品目 ← 追加・修正） */
+function moveParent() {
+  if (S.screen === 'moveItem') return 'move';
+  if (S.screen === 'moveCand') return 'moveItem';
+  if (S.screen === 'moveEdit') return S.moveForm && S.moveForm.id ? 'moveItem' : 'move';
+  return '';
+}
+function clearForms() { S.draft = null; S.manual = null; S.moveForm = null; S.candForm = null; }
 window.addEventListener('popstate', () => {
   if (document.getElementById('dlg') || document.getElementById('sht')) {
     // 開いている確認やシートを閉じるだけにする
@@ -672,10 +709,13 @@ window.addEventListener('popstate', () => {
     const d = dialog('<div class="b s15">保存せずに戻りますか？</div><div class="s12 sub">入力した内容は消えます。</div>' +
       '<button class="btn sm danger" id="leave">保存せずに戻る</button><button class="btn sm ghost" id="stay">入力を続ける</button>');
     d.querySelector('#stay').onclick = closeDialog;
-    d.querySelector('#leave').onclick = () => { closeDialog(); S.draft = null; S.manual = null; go('home'); };
+    const to = moveParent() || 'home';
+    d.querySelector('#leave').onclick = () => { closeDialog(); clearForms(); go(to); };
     return;
   }
-  S.draft = null; S.manual = null;
+  const up = moveParent();
+  clearForms();
+  if (up) { closeSheet(); go(up); return; }
   closeSheet(); renderHome(); window.scrollTo(0, 0);
 });
 
@@ -688,6 +728,8 @@ function go(screen) {
   else if (screen === 'result') renderResult();
   else if (screen === 'settings') renderSettings();
   else if (screen === 'detail') renderDetail();
+  else if (screen === 'move') renderMove();
+  else if (screen === 'moveItem') renderMoveItem();
   window.scrollTo(0, 0);
 }
 
@@ -700,7 +742,7 @@ document.addEventListener('click', ev => {
       const dl = dialog('<div class="b s15">保存せずに移動しますか？</div><div class="s12 sub">入力した内容は消えます。</div>' +
         '<button class="btn sm danger" id="leave">保存せずに移動する</button><button class="btn sm ghost" id="stay">入力を続ける</button>');
       dl.querySelector('#stay').onclick = closeDialog;
-      dl.querySelector('#leave').onclick = () => { closeDialog(); S.draft = null; S.manual = null; go(ds.go); };
+      dl.querySelector('#leave').onclick = () => { closeDialog(); clearForms(); go(ds.go); };
       return;
     }
     return go(ds.go);
@@ -722,6 +764,12 @@ document.addEventListener('click', ev => {
   if (ds.cedit) return editCat(Number(ds.cedit));
   if (ds.invite) return invite(ds.invite);
   if (ds.undoTopup) return undoTopup(ds.undoTopup);
+  if (ds.mvcat) { S.moveCat = ds.mvcat; return drawMove(); }
+  if (ds.mvitem) { S.moveItemId = ds.mvitem; return go('moveItem'); }
+  if (ds.mvfcat) { S.moveForm.category = ds.mvfcat; S.moveForm.dirty = true; return renderMoveEdit(); }
+  if (ds.mvstatus) { const it = mvItem(); if (!it || it.status === ds.mvstatus) return; return moveWrite('moveStatus', { id: it.id, status: ds.mvstatus }, '保存しています', () => { toast('「' + MV_STATUS[ds.mvstatus] + '」にしました'); renderMoveItem(); }); }
+  if (ds.mvpick) { const it = mvItem(); if (!it) return; const off = it.chosen === ds.mvpick; return moveWrite('candPick', { itemId: it.id, candId: off ? '' : ds.mvpick }, '保存しています', () => { toast(off ? '選ぶのをやめました' : 'この候補に決めました'); renderMoveItem(); window.scrollTo(0, 0); }); }
+  if (ds.mvcand) { const it = mvItem(); const c = it && it.cands.filter(x => x.id === ds.mvcand)[0]; if (c) openCand(c); return; }
   switch (ds.act) {
     case 'capture': return openCapture();
     case 'manual': S.manual = null; return openManual();
@@ -741,8 +789,272 @@ document.addEventListener('click', ev => {
     case 'fliphome': return linkFliphome();
     case 'topup': return openTopup();
     case 'shortcode': return showShortCode();
+    case 'moveAdd': return openMoveEdit(null);
+    case 'moveEdit': return openMoveEdit(mvItem());
+    case 'moveSave': return saveMoveItem();
+    case 'moveDel': return delMoveItem();
+    case 'candAdd': return openCand(null);
+    case 'candSave': return saveCand();
+    case 'candDel': return delCand();
+    case 'moveTab': {
+      const st = S.settings, on = !moveSet(st).tab;
+      return api('moveTab', { on }).then(v => { st.move = Object.assign(moveSet(st), { tab: v }); cacheSet('settings', st); drawSettings(); toast(v ? '引っ越しタブを出しました' : '引っ越しタブを隠しました'); }).catch(e => toast(errMsg(e)));
+    }
   }
 });
+
+/* ---------- 画面：引っ越し ----------
+   買う物（品目）と候補（店・商品名・金額・リンク）を2人で登録して、合計を見る。
+   交際費の数字とは別（データも計算も混ぜない）。 */
+const MV_STATUS = { consider: '検討中', decided: '決定', bought: '購入済み' };
+function moveTabOn() { return !(S.settings && S.settings.move && S.settings.move.tab === false); }
+function mvItem() { return S.move && S.move.items.filter(i => i.id === S.moveItemId)[0]; }
+function isHttp(u) { return /^https?:\/\/[^\s<>"']+$/i.test(String(u || '')); }
+function statusTag(s) {
+  const st = { consider: 'background:var(--muted);color:var(--sub)', decided: 'background:var(--k);color:#fff', bought: 'background:var(--ink);color:#fff' }[s] || '';
+  return '<span style="font-size:10px;font-weight:700;border-radius:8px;padding:2px 7px;white-space:nowrap;' + st + '">' + MV_STATUS[s] + '</span>';
+}
+function sourceLabel(i) {
+  return { chosen: '選んだ候補', cheapest: '最安の候補', est: 'だいたいの金額' }[i.source] || '';
+}
+async function renderMove() {
+  S.screen = 'move';
+  enterSub();
+  if (!S.move) S.move = cacheGet('move');
+  if (!S.move) $app.innerHTML = '<div class="screen"><div class="center"><div class="spin"></div></div>' + tabs('move') + '</div>';
+  else drawMove();
+  try {
+    S.move = await api('move'); cacheSet('move', S.move);
+    if (S.screen === 'move') drawMove();
+  } catch (e) { if (!S.token) return renderNotRegistered(); toast(errMsg(e)); }
+}
+function drawMove() {
+  const d = S.move, c = S.moveCat, t = d.totals[c] || { expect: 0, decided: 0, unknown: 0, count: 0 };
+  const furn = c === d.cats[0];
+  let head;
+  if (furn) {
+    const rem = d.budget - t.expect, scale = Math.max(d.budget, t.expect);
+    head = '<div class="hero"><span class="s12 sub">' + (rem < 0 ? '家具家電の予算（見込みで計算）' : '家具家電の予算の残り（見込みで計算）') + '</span>' +
+      '<div class="row" style="align-items:baseline;gap:6px;flex-wrap:wrap"><span style="font-size:34px;font-weight:700;' + (rem < 0 ? 'color:#FF8A80' : '') + '">' + yen(Math.abs(rem)) + '</span>' +
+      (rem < 0 ? '<span class="s15 b" style="color:#FF8A80">オーバー</span>' : '') + '<span class="s13 sub">/ ' + yen(d.budget) + '</span></div>' +
+      '<div class="meter"><div style="width:' + pct(t.decided, scale) + '%;background:#5B93F0"></div><div style="width:' + pct(t.expect - t.decided, scale) + '%;background:#8A8E94"></div></div>' +
+      '<div class="row s12" style="gap:14px;flex-wrap:wrap"><span><span style="color:#5B93F0">■</span> 決めた分 ' + yen(t.decided) + '</span><span><span style="color:#8A8E94">■</span> まだ ' + yen(t.expect - t.decided) + '</span><span class="sub">見込み ' + yen(t.expect) + '</span></div>' +
+      (t.unknown ? '<span class="s12" style="color:#F0A060">金額未定 ' + t.unknown + '件（見込みに入っていません）</span>' : '') + '</div>';
+  } else {
+    head = '<div class="card pad col" style="gap:6px"><span class="s12 sub">日用品の見込み（予算なし）</span>' +
+      '<span style="font-size:28px;font-weight:700">' + yen(t.expect) + '</span>' +
+      '<span class="s12 sub">決めた分 ' + yen(t.decided) + '</span>' +
+      (t.unknown ? '<span class="s12 tred">金額未定 ' + t.unknown + '件（見込みに入っていません）</span>' : '') + '</div>';
+  }
+  const list = d.items.filter(i => i.category === c);
+  $app.innerHTML = '<div class="screen"><div class="body">' +
+    '<div class="col" style="gap:2px;min-height:44px;justify-content:center"><span class="s12 sub">2人で登録・合計を確認</span><h1 style="margin:0;font-size:20px">引っ越しの買い物</h1></div>' +
+    '<div class="toggle-group" role="group" aria-label="分類" style="align-self:stretch">' + d.cats.map(x =>
+      '<button style="flex:1;height:34px;font-size:13px" data-mvcat="' + esc(x) + '" class="' + (x === c ? 'on' : '') + '">' + esc(x) + '</button>').join('') + '</div>' +
+    head +
+    '<span class="s12 sub" style="padding:0 4px">家具家電＋日用品の見込み <b style="color:var(--ink)">' + yen(d.all.expect) + '</b>（決めた分 ' + yen(d.all.decided) + '）</span>' +
+    '<div class="between"><h2 class="h2" style="font-size:15px">' + esc(c) + ' <span class="s11 sub" style="font-weight:400">' + list.length + '件・押すと詳細と候補</span></h2>' +
+    '<button data-act="moveAdd" style="height:32px;padding:0 12px;border:1px solid var(--k);border-radius:16px;background:#fff;color:var(--k);font-size:12px">＋ 追加</button></div>' +
+    (list.length ? '<div class="card list">' + list.map(moveRow).join('') + '</div>'
+      : '<div class="card pad sub s13" style="text-align:center">まだ登録がありません。「＋ 追加」から入れてください</div>') +
+    '</div>' + tabs('move') + '</div>';
+}
+function moveRow(i) {
+  const ch = i.chosen ? i.cands.filter(x => x.id === i.chosen)[0] : null;
+  const sub = [i.cands.length ? '候補 ' + i.cands.length + '件' : '', ch ? (ch.shop || ch.name) : '', !i.cands.length && i.memo ? i.memo : ''].filter(Boolean).join('・');
+  return '<button class="li" data-mvitem="' + esc(i.id) + '"><div style="flex:1;display:flex;flex-direction:column;gap:3px;min-width:0">' +
+    '<span class="row" style="gap:6px;min-width:0"><span style="font-size:14px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(i.name) + '</span>' + statusTag(i.status) + '</span>' +
+    (sub ? '<span class="s11 sub" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(sub) + '</span>' : '') + '</div>' +
+    '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:2px;flex-shrink:0">' +
+    (i.amount == null ? '<span class="s13 sub">金額未定</span>' : '<span class="b">' + yen(i.amount) + '</span><span class="s11 sub">' + sourceLabel(i) + '</span>') + '</div></button>';
+}
+
+/* 品目の詳細と候補 */
+function renderMoveItem() {
+  const i = mvItem();
+  if (!i) return go('move');
+  S.screen = 'moveItem';
+  enterSub();
+  $app.innerHTML = '<div class="screen">' + bar('品目の詳細', 'move') + '<div class="body">' +
+    '<div class="card pad col" style="gap:8px"><div class="between" style="align-items:flex-start"><div class="col" style="gap:3px;min-width:0">' +
+    '<span class="b" style="font-size:17px;word-break:break-all">' + esc(i.name) + '</span><span class="s12 sub">' + esc(i.category) + '・登録 ' + esc(nm(i.by)) + '</span></div>' +
+    '<button data-act="moveEdit" style="height:32px;padding:0 12px;border:1px solid var(--border);border-radius:16px;background:#fff;font-size:12px;flex-shrink:0">名前・金額を直す</button></div>' +
+    '<div class="row" style="align-items:baseline;gap:8px">' + (i.amount == null ? '<span class="s15 sub b">金額未定</span>' : '<span style="font-size:24px;font-weight:700">' + yen(i.amount) + '</span><span class="s12 sub">' + sourceLabel(i) + '</span>') + '</div>' +
+    (i.est != null && i.source !== 'est' ? '<span class="s11 sub">だいたいの金額 ' + yen(i.est) + '</span>' : '') +
+    (i.memo ? '<span class="s13" style="line-height:1.6;word-break:break-all">' + esc(i.memo) + '</span>' : '') + '</div>' +
+    '<div class="col" style="gap:8px"><span class="s13 b">状態</span><div class="seg">' + Object.keys(MV_STATUS).map(s =>
+      '<button data-mvstatus="' + s + '" class="' + (i.status === s ? 'on' : '') + '">' + MV_STATUS[s] + '</button>').join('') + '</div></div>' +
+    '<div class="between"><h2 class="h2">候補 <span class="s11 sub" style="font-weight:400">安い順</span></h2>' +
+    '<button data-act="candAdd" style="height:32px;padding:0 12px;border:1px solid var(--k);border-radius:16px;background:#fff;color:var(--k);font-size:12px">＋ 候補を追加</button></div>' +
+    (i.cands.length ? i.cands.map(c => candCard(i, c)).join('')
+      : '<div class="card pad sub s13" style="text-align:center;line-height:1.7">候補はまだありません。<br>お店や商品のリンクを貼ると商品名が入ります</div>') +
+    '<span class="s11 sub" style="line-height:1.6">「これにする」を押すと、その金額が品目の金額になり、状態が「決定」になります。選んでいない間は、いちばん安い候補の金額で見込みを出します。</span>' +
+    '</div>' + tabs('move') + '</div>';
+}
+function candCard(i, c) {
+  const on = i.chosen === c.id;
+  return '<div class="card pad col" style="gap:8px;' + (on ? 'border:1.5px solid var(--k)' : '') + '">' +
+    '<div class="between" style="align-items:flex-start"><div class="col" style="gap:3px;min-width:0">' +
+    (on ? '<span style="font-size:10px;font-weight:700;color:#fff;background:var(--k);border-radius:8px;padding:2px 7px;align-self:flex-start">これにした</span>' : '') +
+    '<span class="s12 sub">' + esc(c.shop || 'お店未入力') + '</span>' +
+    '<span style="font-size:14px;font-weight:500;line-height:1.5;word-break:break-all">' + esc(c.name || '（商品名なし）') + '</span></div>' +
+    '<span class="b" style="font-size:17px;flex-shrink:0">' + (c.price == null ? '<span class="s13 sub">金額なし</span>' : yen(c.price)) + '</span></div>' +
+    (c.memo ? '<span class="s12" style="line-height:1.6;word-break:break-all">' + esc(c.memo) + '</span>' : '') +
+    '<span class="s11 sub">登録 ' + esc(nm(c.by)) + '</span>' +
+    '<div class="row" style="gap:8px">' +
+    (isHttp(c.url) ? '<a href="' + esc(c.url) + '" target="_blank" rel="noopener noreferrer" style="flex:1;height:38px;border-radius:10px;border:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:13px;color:var(--ink);text-decoration:none;background:#fff">リンクを開く</a>' : '') +
+    '<button data-mvpick="' + esc(c.id) + '" style="flex:1;height:38px;border-radius:10px;font-size:13px;font-weight:700;' + (on ? 'border:1px solid var(--border);background:#fff;color:var(--sub)' : 'border:none;background:var(--k);color:#fff') + '">' + (on ? '選ぶのをやめる' : 'これにする') + '</button>' +
+    '<button data-mvcand="' + esc(c.id) + '" style="width:56px;height:38px;border-radius:10px;border:1px solid var(--border);background:#fff;font-size:12px">直す</button></div></div>';
+}
+
+/* 書き込み：結果（最新の一覧）で画面を描き直す。失敗したら入力はそのままで再試行できる */
+async function moveWrite(name, payload, msg, after) {
+  loading(msg || '保存しています');
+  try {
+    const d = await api(name, payload);
+    S.move = d; cacheSet('move', d);
+    closeDialog();
+    if (after) after(d);
+    return d;
+  } catch (e) {
+    const dd = dialog('<div class="b s15">保存できませんでした</div><div class="s12 sub" style="line-height:1.6">' +
+      (String(e.message) === 'network' ? '電波の良い場所でもう一度お試しください。' : esc(errMsg(e))) + '入力した内容はそのまま残っています。</div>' +
+      '<button class="btn sm primary" id="retry">もう一度</button><button class="btn sm ghost" id="closeD">閉じる</button>');
+    dd.querySelector('#retry').onclick = () => moveWrite(name, payload, msg, after);
+    dd.querySelector('#closeD').onclick = closeDialog;
+  }
+}
+
+/* 品目の追加・修正 */
+function openMoveEdit(item) {
+  S.moveForm = item ? { id: item.id, name: item.name, category: item.category, est: item.est == null ? '' : String(item.est), memo: item.memo, dirty: false }
+    : { id: '', name: '', category: S.moveCat, est: '', memo: '', dirty: false };
+  renderMoveEdit();
+}
+function renderMoveEdit() {
+  S.screen = 'moveEdit';
+  enterSub();
+  const f = S.moveForm;
+  const cats = (S.move && S.move.cats) || ['家具家電', '日用品'];
+  $app.innerHTML = '<div class="screen">' + bar(f.id ? '品目を直す' : '品目を追加', f.id ? 'moveItem' : 'move') + '<div class="body">' +
+    '<div class="card"><div class="field"><label for="mvName" class="s13 sub" style="flex-shrink:0">名前</label><input id="mvName" maxlength="60" value="' + esc(f.name) + '" placeholder="例：冷蔵庫"></div>' +
+    '<div class="field"><label for="mvEst" class="s13 sub" style="flex-shrink:0">だいたいの金額</label><input id="mvEst" inputmode="numeric" value="' + esc(f.est) + '" placeholder="空でもOK"></div>' +
+    '<div class="field"><label for="mvMemo" class="s13 sub" style="flex-shrink:0">メモ</label><input id="mvMemo" maxlength="200" value="' + esc(f.memo) + '" placeholder="例：ニトリで見る"></div></div>' +
+    '<div class="col" style="gap:8px"><span class="s13 b">分類</span><div class="seg" style="grid-template-columns:repeat(2,minmax(0,1fr))">' + cats.map(c =>
+      '<button data-mvfcat="' + esc(c) + '" class="' + (f.category === c ? 'on' : '') + '">' + esc(c) + '</button>').join('') + '</div></div>' +
+    '<span class="s11 sub" style="line-height:1.6">同じ物が何台かあるときは、台数分を別々に登録してください（例：エアコンを3つ）。金額は候補を入れると、そちらが優先されます。</span>' +
+    '</div><div class="foot"' + (f.id ? ' style="display:grid;grid-template-columns:1fr 2fr;gap:8px"' : '') + '>' +
+    (f.id ? '<button class="btn sm danger" data-act="moveDel">削除</button>' : '') +
+    '<button class="btn ' + (f.id ? 'sm ' : '') + 'primary" data-act="moveSave">保存する</button></div>' + tabs('move') + '</div>';
+  const bind = (id, key, clean) => $app.querySelector('#' + id).addEventListener('input', e => { f[key] = clean ? clean(e.target.value) : e.target.value; f.dirty = true; });
+  bind('mvName', 'name'); bind('mvMemo', 'memo'); bind('mvEst', 'est', v => v.replace(/[^\d]/g, ''));
+}
+function saveMoveItem() {
+  const f = S.moveForm;
+  if (!f.name.trim()) { toast('名前を入れてください'); return; }
+  moveWrite('moveSave', { item: { id: f.id, name: f.name, category: f.category, est: f.est, memo: f.memo } }, '保存しています', d => {
+    toast('保存しました');
+    S.moveForm = null; S.moveCat = f.category;
+    if (f.id) { S.moveItemId = f.id; go('moveItem'); } else go('move');
+  });
+}
+function delMoveItem() {
+  const i = mvItem(); if (!i) return;
+  const d = dialog('<div class="b s15">この品目を削除しますか？</div><div class="s12 sub" style="line-height:1.6">' + esc(i.name) + (i.cands.length ? '（候補 ' + i.cands.length + '件も一緒に消えます）' : '') + 'は、2人とも見えなくなります。</div>' +
+    '<button class="btn sm" style="background:var(--red);color:#fff" id="yes">削除する</button><button class="btn sm ghost" id="no">やめる</button>');
+  d.querySelector('#no').onclick = closeDialog;
+  d.querySelector('#yes').onclick = () => moveWrite('moveDelete', { id: i.id }, '削除しています', () => { toast('削除しました'); S.moveForm = null; go('move'); });
+}
+
+/* 候補の追加・修正（リンクを貼ると商品名と店名が入る） */
+function openCand(c) {
+  S.candForm = c ? { id: c.id, url: c.url, name: c.name, shop: c.shop, price: c.price == null ? '' : String(c.price), memo: c.memo, auto: {}, dirty: false, msg: '' }
+    : { id: '', url: '', name: '', shop: '', price: '', memo: '', auto: {}, dirty: false, msg: '' };
+  renderCand();
+}
+function renderCand() {
+  const i = mvItem();
+  if (!i) return go('move');
+  S.screen = 'moveCand';
+  enterSub();
+  const f = S.candForm;
+  $app.innerHTML = '<div class="screen">' + bar(f.id ? '候補を直す' : '候補を追加', 'moveItem') + '<div class="body">' +
+    '<span class="s12 sub">' + esc(i.name) + 'の候補</span>' +
+    '<div class="card pad col" style="gap:6px"><label for="cdUrl" class="s13 b">リンク</label>' +
+    '<input id="cdUrl" type="url" inputmode="url" autocomplete="off" value="' + esc(f.url) + '" placeholder="商品ページのリンクを貼る（なくてもOK）" style="height:44px;border:1px solid var(--border);border-radius:12px;padding:0 12px;font-size:14px;min-width:0">' +
+    '<span id="cdMsg" class="s12 sub" style="min-height:18px;line-height:1.5">' + esc(f.msg) + '</span></div>' +
+    '<div class="card"><div class="field"><label for="cdName" class="s13 sub" style="flex-shrink:0">商品名</label><input id="cdName" maxlength="120" value="' + esc(f.name) + '" placeholder="リンクから自動で入ります"></div>' +
+    '<div class="field"><label for="cdShop" class="s13 sub" style="flex-shrink:0">お店</label><input id="cdShop" maxlength="40" value="' + esc(f.shop) + '" placeholder="例：ニトリ"></div>' +
+    '<div class="field"><label for="cdPrice" class="s13 sub" style="flex-shrink:0">金額</label><input id="cdPrice" inputmode="numeric" value="' + esc(f.price) + '" placeholder="例：98000（送料・工事費込みで）"></div>' +
+    '<div class="field"><label for="cdMemo" class="s13 sub" style="flex-shrink:0">メモ</label><input id="cdMemo" maxlength="200" value="' + esc(f.memo) + '" placeholder="例：5年保証つき"></div></div>' +
+    '<span class="s11 sub" style="line-height:1.6">金額は自動では入りません。ページを見て入れてください。</span>' +
+    '</div><div class="foot"' + (f.id ? ' style="display:grid;grid-template-columns:1fr 2fr;gap:8px"' : '') + '>' +
+    (f.id ? '<button class="btn sm danger" data-act="candDel">削除</button>' : '') +
+    '<button class="btn ' + (f.id ? 'sm ' : '') + 'primary" data-act="candSave">保存する</button></div>' + tabs('move') + '</div>';
+  const bind = (id, key, clean) => $app.querySelector('#' + id).addEventListener('input', e => { f[key] = clean ? clean(e.target.value) : e.target.value; f.dirty = true; });
+  bind('cdName', 'name'); bind('cdShop', 'shop'); bind('cdMemo', 'memo'); bind('cdPrice', 'price', v => v.replace(/[^\d]/g, ''));
+  const u = $app.querySelector('#cdUrl');
+  u.addEventListener('input', () => { f.url = u.value; f.dirty = true; });
+  u.addEventListener('change', () => fetchLink());
+  u.addEventListener('paste', () => setTimeout(fetchLink, 0));
+}
+/** 共有で貼った文に商品名が入っているとき（「商品名 https://…」など）は、その文を商品名の候補にする */
+function nameFromShareText(raw, url) {
+  let t = raw.replace(url, ' ').replace(/https?:\/\/\S+/g, ' ').replace(/\s+/g, ' ').trim();
+  t = t.replace(/^Amazon(\.co\.jp)?\s*[:：|]\s*/i, '').replace(/^【楽天市場】\s*/, '').replace(/\s*[|｜]\s*ニトリ.*$/, '').replace(/\s*通販\s*$/, '');
+  t = t.replace(/^(こちらの商品をチェック|この商品をチェック|チェックしてね)[!！。:：\s]*/, '').trim();
+  return t.length >= 2 ? t.slice(0, 120) : '';
+}
+/** 貼った文からリンクを取り出し、商品名と店名を取りに行く（お店によっては10〜20秒かかるので25秒であきらめる） */
+async function fetchLink() {
+  const f = S.candForm; if (!f || S.screen !== 'moveCand') return;
+  const inp = $app.querySelector('#cdUrl'), msgEl = $app.querySelector('#cdMsg');
+  const raw = inp.value.trim();
+  const m = raw.match(/https?:\/\/[^\s<>"'「」、。]+/i);
+  const say = t => { f.msg = t; if (msgEl) msgEl.textContent = t; };
+  if (!raw) { say(''); return; }
+  if (!m) { say('リンクの形ではありません。商品名などは手で入れられます'); return; }
+  const url = m[0];
+  if (url !== raw) { inp.value = url; }
+  f.url = url;
+  if (f.fetched === url) return;
+  f.fetched = url;
+  const put = (key, id, val) => {
+    if (!val) return;
+    if (f[key] && f[key] !== f.auto[key]) return; // 自分で入れた値は上書きしない
+    f[key] = val; f.auto[key] = val;
+    const el = $app.querySelector('#' + id); if (el) el.value = val;
+  };
+  const shared = nameFromShareText(raw, url);
+  put('name', 'cdName', shared);
+  say('商品名を取得しています…（お店によっては10〜20秒かかります。その間に金額を入れて大丈夫です）');
+  let r = null;
+  try {
+    r = await Promise.race([api('linkInfo', { url }), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 25000))]);
+  } catch (e) { r = null; }
+  if (S.candForm !== f || S.screen !== 'moveCand' || f.url !== url) return;
+  if (r) { put('name', 'cdName', r.name); put('shop', 'cdShop', r.shop); }
+  if (r && r.name) say('商品名を入れました。違っていたら直してください');
+  else if (shared) say('貼った文から商品名を入れました。違っていたら直してください');
+  else if (r && r.skipped) say('このお店は商品名を自動で取れません。手で入れてください');
+  else say('商品名を取れませんでした。手で入れてください');
+}
+function saveCand() {
+  const f = S.candForm, i = mvItem(); if (!i) return;
+  const url = String(f.url || '').trim();
+  if (url && !isHttp(url)) { toast('リンクの形が正しくありません'); return; }
+  if (!f.name.trim() && !url && !f.shop.trim()) { toast('リンクか商品名を入れてください'); return; }
+  moveWrite('candSave', { cand: { id: f.id, itemId: i.id, url, name: f.name, shop: f.shop, price: f.price, memo: f.memo } }, '保存しています', () => {
+    toast('保存しました'); S.candForm = null; go('moveItem');
+  });
+}
+function delCand() {
+  const f = S.candForm;
+  const d = dialog('<div class="b s15">この候補を削除しますか？</div><div class="s12 sub">' + esc(f.name || f.shop || 'この候補') + 'は、2人とも見えなくなります。</div>' +
+    '<button class="btn sm" style="background:var(--red);color:#fff" id="yes">削除する</button><button class="btn sm ghost" id="no">やめる</button>');
+  d.querySelector('#no').onclick = closeDialog;
+  d.querySelector('#yes').onclick = () => moveWrite('candDelete', { id: f.id }, '削除しています', () => { toast('削除しました'); S.candForm = null; go('moveItem'); });
+}
 
 /* ---------- 新しい版の自動反映 ----------
    アプリを開いたとき・画面に戻ってきたときに新しい版が出ていないか確かめ、

@@ -1,6 +1,6 @@
 // 画面ファイルだけをキャッシュ（データは常に最新を取りに行く）
-const C = 'futaribun-v15';
-const FILES = ['./', 'index.html', 'style.css?v=3', 'app.js?v=15', 'config.js?v=1', 'icon-192.png'];
+const C = 'futaribun-v16';
+const FILES = ['./', 'index.html', 'style.css?v=3', 'app.js?v=16', 'config.js?v=1', 'icon-192.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== C).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
