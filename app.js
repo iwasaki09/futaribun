@@ -573,7 +573,7 @@ function drawSettings() {
     '<h2 class="s12 sub" style="margin:8px 0 0;font-weight:500">端末</h2><div class="card">' +
     // 相手が登録済みなら「登録し直す」（スマホを替えた・ホーム画面のアプリで消えたとき用）、まだなら「招待する」
     '<button class="field" style="width:100%;background:none;border-left:none;border-right:none;border-top:none;text-align:left" data-invite="' + other + '"><span>' +
-    (st.registered && st.registered[other] ? nm(other) + 'のスマホを登録し直す' : nm(other) + 'を招待する') + '</span><span class="s12 sub">リンクを送る ›</span></button>' +
+    (st.registered && st.registered[other] ? nm(other) + 'のスマホを登録し直す' : nm(other) + 'を招待する') + '</span><span class="s12 sub">コードを出す ›</span></button>' +
     '<button class="field" style="width:100%;background:none;border:none;text-align:left" data-invite="' + S.me + '"><span>自分の新しいスマホを追加（機種変更）</span><span class="s12 sub">›</span></button>' +
     (isAndroid() && S.me === 'k' ? '<button class="field" style="width:100%;background:none;border-left:none;border-right:none;border-bottom:none;text-align:left" data-act="fliphome"><span>fliphomeのウィジェットと連携</span><span class="s12 sub">›</span></button>' : '') +
     '</div><span class="s11 sub" style="padding:0 4px">この端末：' + nm(S.me) + '</span>' +
@@ -608,16 +608,21 @@ async function invite(person) {
     // LINEで押したときも、いつも使っているブラウザで開くようにする（LINEの中のブラウザだと登録が残らない）
     const url = location.origin + location.pathname + '?invite=' + r.code + '&openExternalBrowser=1';
     const self = person === S.me;
-    const codeLine = r.short ? '\n\niPhoneでホーム画面に「ふたりぶん」があるときは、アイコンから開いてこのコードを入れるだけでOK：' + r.short : '';
-    const text = (self ? 'ふたりぶん：新しいスマホで開いてください' : 'ふたりぶん（2人の交際費アプリ）\nこのリンクを開くだけで使えます') +
-      '（' + r.days + '日間有効・1回だけ）\n' + url + codeLine;
-    const d = dialog('<div class="b s15">' + (self ? '新しいスマホ用のリンク' : nm(person) + 'への招待リンク') + '</div>' +
-      '<div class="s12 sub" style="line-height:1.6">' + (self ? '新しいスマホでこのリンクを開くと移行できます。古いスマホは使えなくなります。' : 'LINEなどで送ってください。開くだけで登録されます。') + r.days + '日間有効・1回だけ使えます。' +
-      (r.short ? '<br>iPhoneのホーム画面のアプリで入れるコード：<b style="font-size:16px;letter-spacing:2px">' + esc(r.short) + '</b>（送る文にも入っています）' : '') + '</div>' +
-      '<button class="btn sm primary" id="sh">送る（共有）</button><button class="btn sm ghost" id="cp">コピー</button><button class="btn sm ghost" id="no">閉じる</button>');
+    const who = self ? '新しいスマホ' : nm(person);
+    // リンク用の文（アイコンがない人・Android向け）と、コードだけの文（iPhoneのホーム画面アプリ向け）
+    const linkText = (self ? 'ふたりぶん：新しいスマホで開いてください' : 'ふたりぶん（2人の交際費アプリ）\nこのリンクを開くだけで使えます') +
+      '（' + r.days + '日間有効・1回だけ）\n' + url;
+    const codeText = 'ふたりぶんのアイコンから開いて、この数字を入れてね：' + r.short + '（' + r.days + '日間有効）';
+    const send = async (text) => { try { if (navigator.share) await navigator.share({ text }); else { await navigator.clipboard.writeText(text); toast('コピーしました'); } } catch (e) {} };
+    const d = dialog('<div class="b s15">' + (self ? '新しいスマホを登録' : nm(person) + 'のスマホを登録') + '</div>' +
+      (r.short ? '<div style="font-size:40px;font-weight:700;letter-spacing:10px;text-align:center;padding:4px 0">' + esc(r.short) + '</div>' +
+        '<div class="s12 sub" style="line-height:1.6">ホーム画面の「ふたりぶん」アイコンから開いて、この数字を入れると登録されます。（' + r.days + '日間有効・1回だけ）</div>' +
+        '<button class="btn sm primary" id="shCode">コードだけ送る</button>' : '') +
+      '<div class="s12 sub" style="line-height:1.6;margin-top:4px">アイコンがまだない場合（Androidなど）は、リンクを送って開いてもらいます。' + (self ? '古いスマホは使えなくなります。' : '') + '</div>' +
+      '<button class="btn sm ghost" id="shLink">リンクを送る</button><button class="btn sm ghost" id="no">閉じる</button>');
     d.querySelector('#no').onclick = closeDialog;
-    d.querySelector('#cp').onclick = async () => { try { await navigator.clipboard.writeText(text); toast('コピーしました'); } catch (e) { toast('コピーできませんでした'); } };
-    d.querySelector('#sh').onclick = async () => { try { if (navigator.share) await navigator.share({ text }); else { await navigator.clipboard.writeText(text); toast('コピーしました'); } } catch (e) {} };
+    d.querySelector('#shLink').onclick = () => send(linkText);
+    if (r.short) d.querySelector('#shCode').onclick = () => send(codeText);
   } catch (e) { closeDialog(); toast(errMsg(e)); }
 }
 async function linkFliphome() {
