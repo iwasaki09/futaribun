@@ -612,32 +612,43 @@ function moveSettings(st) {
     '<div class="field"><div class="col" style="gap:2px"><span>引っ越しタブを出す</span><span class="s11 sub">引っ越しが終わったら隠せます。データは消えません</span></div>' +
     '<button class="switch ' + (mv.tab ? 'on' : '') + '" role="switch" aria-checked="' + mv.tab + '" aria-label="引っ越しタブを出す" data-act="moveTab"><span></span></button></div></div>' +
     '<div class="between" style="margin-top:8px"><h2 class="s12 sub" style="margin:0;font-weight:500">引っ越しの部屋</h2><button data-act="addRoom" style="height:32px;padding:0 12px;border:1px solid var(--k);border-radius:16px;background:#fff;color:var(--k);font-size:12px">＋ 追加</button></div>' +
-    '<div class="card">' + mvRooms().map((c, i) => '<div class="field" style="padding:6px 8px 6px 16px"><span style="flex:1">' + esc(c) + '</span>' +
+    '<div class="card">' + mvRooms().map((c, i) => '<div class="field" style="padding:6px 8px 6px 16px"><span style="flex:1;display:flex;flex-direction:column;gap:1px"><span>' + esc(c) + '</span><span class="s11 sub">' + roomTabLabel(c) + '</span></span>' +
       '<button class="icon-btn" style="width:36px;height:36px" aria-label="上へ" data-mrup="' + i + '">' + ICON.up + '</button>' +
       '<button class="icon-btn" style="width:36px;height:36px" aria-label="下へ" data-mrdown="' + i + '">' + ICON.down + '</button>' +
       '<button style="border:none;background:none;color:var(--sub);font-size:12px;height:36px" data-mredit="' + i + '">編集</button></div>').join('') + '</div>' +
     '<span class="s11 sub" style="padding:0 4px">部屋を消すと、その部屋の品目は「未定」に出ます。</span>';
 }
-async function saveRooms(list, renames) {
+function roomTabLabel(r) { const t = roomTabs()[r] || ['家具家電', '日用品']; return t.length > 1 ? '家具家電・日用品' : t[0] + 'だけ'; }
+async function saveRooms(list, renames, tabs) {
   try {
-    const d = await api('moveRooms', { names: list, renames: renames || {} });
+    const d = await api('moveRooms', { names: list, renames: renames || {}, tabs: tabs || {} });
     S.move = d; cacheSet('move', d);
-    S.settings.move = Object.assign(moveSet(S.settings), { rooms: d.rooms }); cacheSet('settings', S.settings);
+    S.settings.move = Object.assign(moveSet(S.settings), { rooms: d.rooms, roomTabs: d.roomTabs }); cacheSet('settings', S.settings);
     drawSettings();
   } catch (e) { toast(errMsg(e)); }
 }
 function editRoom(i) {
   const rooms = mvRooms().slice();
   const isNew = i < 0;
+  const cur = isNew ? ['家具家電', '日用品'] : (roomTabs()[rooms[i]] || ['家具家電', '日用品']).slice();
   const d = dialog('<div class="b s15">' + (isNew ? '部屋を追加' : '部屋を編集') + '</div>' +
     '<input id="rname" maxlength="12" value="' + esc(isNew ? '' : rooms[i]) + '" placeholder="例：ベランダ" style="height:44px;border:1px solid var(--border);border-radius:12px;padding:0 12px;font-size:15px">' +
+    '<span class="s12 sub">どのタブに出す？（両方選べます）</span><div class="seg" style="grid-template-columns:repeat(2,minmax(0,1fr))">' +
+    ['家具家電', '日用品'].map(t => '<button data-rt="' + t + '" class="' + (cur.indexOf(t) >= 0 ? 'on' : '') + '">' + t + '</button>').join('') + '</div>' +
     '<button class="btn sm primary" id="ok">保存</button>' + (isNew ? '' : '<button class="btn sm danger" id="rm">この部屋を消す</button>') + '<button class="btn sm ghost" id="no">やめる</button>');
+  d.querySelectorAll('[data-rt]').forEach(b => b.onclick = ev => {
+    ev.stopPropagation();
+    const t = b.dataset.rt, k = cur.indexOf(t);
+    if (k >= 0) { if (cur.length < 2) { toast('どちらか1つは選んでください'); return; } cur.splice(k, 1); } else cur.push(t);
+    b.classList.toggle('on', cur.indexOf(t) >= 0);
+  });
   d.querySelector('#no').onclick = closeDialog;
   d.querySelector('#ok').onclick = () => {
     const v = d.querySelector('#rname').value.trim(); if (!v || v === MV_NOROOM) return;
-    const ren = {};
-    if (isNew) rooms.push(v); else { ren[rooms[i]] = v; rooms[i] = v; }
-    closeDialog(); saveRooms(rooms, ren);
+    const ren = {}, tb = {};
+    if (isNew) rooms.push(v); else { if (rooms[i] !== v) ren[rooms[i]] = v; rooms[i] = v; }
+    tb[v] = cur.slice();
+    closeDialog(); saveRooms(rooms, ren, tb);
   };
   if (!isNew) d.querySelector('#rm').onclick = () => { if (rooms.length < 2) return; rooms.splice(i, 1); closeDialog(); saveRooms(rooms, {}); };
   setTimeout(() => d.querySelector('#rname').focus(), 50);
@@ -854,6 +865,8 @@ const MV_NOROOM = '未定';
 function moveTabOn() { return !(S.settings && S.settings.move && S.settings.move.tab === false); }
 function mvItem() { return S.move && S.move.items.filter(i => i.id === S.moveItemId)[0]; }
 function mvRooms() { return (S.move && S.move.rooms) || (S.settings && S.settings.move && S.settings.move.rooms) || ['リビング', 'キッチン', '寝室', 'まありの部屋', 'こうへいの部屋', '洗面所', '風呂', 'トイレ', '玄関']; }
+function roomTabs() { return (S.move && S.move.roomTabs) || (S.settings && S.settings.move && S.settings.move.roomTabs) || {}; }
+function roomIn(r, cat) { const t = roomTabs()[r]; return !t || t.indexOf(cat) >= 0; }
 function roomOf(i) { return mvRooms().indexOf(i.room) >= 0 ? i.room : MV_NOROOM; }
 function isHttp(u) { return /^https?:\/\/[^\s<>"']+$/i.test(String(u || '')); }
 function sourceLabel(i) {
@@ -895,6 +908,7 @@ function drawMove() {
   const sections = rooms.map(r => {
     const its = list.filter(i => roomOf(i) === r);
     if (r === MV_NOROOM && !its.length) return '';
+    if (r !== MV_NOROOM && !its.length && !roomIn(r, c)) return ''; // このタブでは使わない部屋（品目が入っていれば出す）
     const sum = its.reduce((a, i) => a + (i.amount || 0), 0);
     const todo = its.filter(i => i.status !== 'bought'), done = its.filter(i => i.status === 'bought');
     const grp = (arr, st) => arr.length ? '<div class="mvgrp" data-grp="' + esc(r + '|' + st) + '">' + arr.map(moveRow).join('') + '</div>' : '';
