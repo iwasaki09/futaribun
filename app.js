@@ -548,9 +548,9 @@ function drawSettings() {
       '<button class="icon-btn" style="width:36px;height:36px" aria-label="下へ" data-cdown="' + i + '">' + ICON.down + '</button>' +
       '<button style="border:none;background:none;color:var(--sub);font-size:12px;height:36px" data-cedit="' + i + '">編集</button></div>').join('') + '</div>' +
     '<h2 class="s12 sub" style="margin:8px 0 0;font-weight:500">端末</h2><div class="card">' +
-    // 相手が登録済みなら招待は出さない（登録が消えたときだけ、また出る）
-    (st.registered && st.registered[other] ? '' :
-    '<button class="field" style="width:100%;background:none;border-left:none;border-right:none;border-top:none;text-align:left" data-invite="' + other + '"><span>' + nm(other) + 'を招待する</span><span class="s12 sub">リンクを送る ›</span></button>') +
+    // 相手が登録済みなら「登録し直す」（スマホを替えた・ホーム画面のアプリで消えたとき用）、まだなら「招待する」
+    '<button class="field" style="width:100%;background:none;border-left:none;border-right:none;border-top:none;text-align:left" data-invite="' + other + '"><span>' +
+    (st.registered && st.registered[other] ? nm(other) + 'のスマホを登録し直す' : nm(other) + 'を招待する') + '</span><span class="s12 sub">リンクを送る ›</span></button>' +
     '<button class="field" style="width:100%;background:none;border:none;text-align:left" data-invite="' + S.me + '"><span>自分の新しいスマホを追加（機種変更）</span><span class="s12 sub">›</span></button>' +
     (isAndroid() && S.me === 'k' ? '<button class="field" style="width:100%;background:none;border-left:none;border-right:none;border-bottom:none;text-align:left" data-act="fliphome"><span>fliphomeのウィジェットと連携</span><span class="s12 sub">›</span></button>' : '') +
     '</div><span class="s11 sub" style="padding:0 4px">この端末：' + nm(S.me) + '</span>' +
