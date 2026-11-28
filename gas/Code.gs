@@ -445,12 +445,14 @@ function getMonth_(month) {
 }
 
 /* 集計結果は、データが変わるまで使い回す（書き込むたびに版を上げる） */
+// 集計の形を変えたら上げる（古い形の使い回しを読まないように）
+const CACHE_REV = '2';
 function dataVer_() { return PropertiesService.getScriptProperties().getProperty('DATA_VER') || '0'; }
 function bumped_(result) { PropertiesService.getScriptProperties().setProperty('DATA_VER', String(Date.now())); return result; }
 function getMonthCached_(month) {
   month = /^\d{4}-\d{2}$/.test(month || '') ? month : thisMonth_();
   const cache = CacheService.getScriptCache();
-  const key = 'm_' + dataVer_() + '_' + month;
+  const key = 'm' + CACHE_REV + '_' + dataVer_() + '_' + month;
   const hit = cache.get(key);
   if (hit) return JSON.parse(hit);
   const d = getMonth_(month);
