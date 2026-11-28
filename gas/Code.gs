@@ -64,18 +64,18 @@ function route_(b) {
     case 'share': auth_(b.token); return getShareText_(b.month);
     case 'topup': return bumped_(addTopup_(auth_(b.token), b.person, b.amount, b.month));
     case 'topupDelete': auth_(b.token); return bumped_(deleteTopup_(b.id));
-    case 'move': auth_(b.token); return getMove_();
-    case 'moveSave': return moveSaveItem_(auth_(b.token), b.item);
-    case 'moveStatus': auth_(b.token); return moveStatus_(b.id, b.status);
-    case 'moveDelete': auth_(b.token); return moveDeleteItem_(b.id);
-    case 'candSave': return moveSaveCand_(auth_(b.token), b.cand);
-    case 'candDelete': auth_(b.token); return moveDeleteCand_(b.id);
-    case 'candPick': auth_(b.token); return movePick_(b.itemId, b.candId);
+    case 'move': auth_(b.token); return getMoveCached_();
+    case 'moveSave': return moveBumped_(() => moveSaveItem_(auth_(b.token), b.item));
+    case 'moveStatus': auth_(b.token); return moveBumped_(() => moveStatus_(b.id, b.status));
+    case 'moveDelete': auth_(b.token); return moveBumped_(() => moveDeleteItem_(b.id));
+    case 'candSave': return moveBumped_(() => moveSaveCand_(auth_(b.token), b.cand));
+    case 'candDelete': auth_(b.token); return moveBumped_(() => moveDeleteCand_(b.id));
+    case 'candPick': auth_(b.token); return moveBumped_(() => movePick_(b.itemId, b.candId));
     case 'linkInfo': auth_(b.token); return linkInfo_(b.url);
-    case 'moveBudget': auth_(b.token); return moveBudget_(b.amount);
+    case 'moveBudget': auth_(b.token); return moveBumped_(() => moveBudget_(b.amount));
     case 'moveTab': auth_(b.token); return moveTab_(b.on);
-    case 'moveOrder': auth_(b.token); return moveOrder_(b.ids);
-    case 'moveRooms': auth_(b.token); return moveRooms_(b.names, b.renames, b.tabs);
+    case 'moveOrder': auth_(b.token); return moveBumped_(() => moveOrder_(b.ids));
+    case 'moveRooms': auth_(b.token); return moveBumped_(() => moveRooms_(b.names, b.renames, b.tabs));
     default: throw new Error('unknown_api');
   }
 }
@@ -685,6 +685,22 @@ function safeUrl_(u) {
   if (!/^https?:\/\/[^\s<>"']+$/i.test(u) || u.length > 2000) throw new Error('bad_url');
   return u;
 }
+/* 一覧の読み込みは、データが変わるまで使い回す（書き込むたびに版を上げる） */
+function moveVer_() { return PropertiesService.getScriptProperties().getProperty('MOVE_VER') || '0'; }
+function moveBumped_(fn) {
+  const out = fn();
+  PropertiesService.getScriptProperties().setProperty('MOVE_VER', String(Date.now()) + Math.floor(Math.random() * 1000));
+  if (out && out.items) { const txt = JSON.stringify(out); if (txt.length < 90000) CacheService.getScriptCache().put('mv_' + moveVer_(), txt, 21600); }
+  return out;
+}
+function getMoveCached_() {
+  const cache = CacheService.getScriptCache(), key = 'mv_' + moveVer_();
+  const hit = cache.get(key);
+  if (hit) return JSON.parse(hit);
+  const d = getMove_(); const txt = JSON.stringify(d);
+  if (txt.length < 90000) cache.put(key, txt, 21600);
+  return d;
+}
 function moveBudgetValue_() { const v = num_(setting_('move_budget')); return v == null ? MOVE_BUDGET_DEFAULT : v; }
 
 /** 一覧と合計（書き込んだあとも、これを返して画面を最新にする） */
@@ -717,7 +733,7 @@ function getMove_() {
       by: String(r.created_by), amount: amount, source: source, cands: cs, room: String(r.room || ''), _k: sortKey_(r)
     };
   }).sort((a, b) => (MOVE_STATUS[a.status] - MOVE_STATUS[b.status]) || (a._k - b._k));
-  items.forEach(i => { delete i._k; });
+  items.forEach(i => { i.k = i._k; delete i._k; }); // k：並び順（画面側で並べ直すのに使う）
   const totals = {};
   MOVE_CATS.forEach(c => { totals[c] = { expect: 0, bought: 0, unknown: 0, count: 0 }; });
   items.forEach(i => {
@@ -755,9 +771,8 @@ function moveSaveItem_(person, it) {
     let id = it.id;
     if (id) {
       const r = moveItemRow_(id);
-      sh.getRange(r._row, 2, 1, 3).setValues([[cat, name, est]]);
-      sh.getRange(r._row, 7).setValue(memo);
-      sh.getRange(r._row, 10, 1, 2).setValues([[now_(), room]]);
+      // 1回の書き込みにまとめる（状態・選んだ候補・登録者・並び順は今の値のまま）
+      sh.getRange(r._row, 2, 1, 11).setValues([[cat, name, est, String(r.status), String(r.chosen), memo, String(r.created_by), String(r.created_at), now_(), room, String(r.sort)]]);
     } else {
       id = Utilities.getUuid();
       const max = rows_('move_items').filter(x => x.id).reduce((m, x) => Math.max(m, sortKey_(x)), 0);
@@ -774,9 +789,7 @@ function moveStatus_(id, status) {
   const lock = LockService.getScriptLock(); lock.waitLock(10000);
   try {
     const r = moveItemRow_(id);
-    const sh = sheet_('move_items');
-    sh.getRange(r._row, 5).setValue(String(status));
-    sh.getRange(r._row, 10).setValue(now_());
+    sheet_('move_items').getRange(r._row, 5, 1, 6).setValues([[String(status), String(r.chosen), String(r.memo), String(r.created_by), String(r.created_at), now_()]]);
     dirty_('move_items');
     return getMove_();
   } finally { lock.releaseLock(); }
@@ -813,8 +826,7 @@ function moveSaveCand_(person, c) {
     if (id) {
       const r = rows_('move_cands').filter(x => x.id && String(x.id) === String(id))[0];
       if (!r) throw new Error('not_found');
-      sh.getRange(r._row, 3, 1, 5).setValues([[shop, name, price, url, memo]]);
-      sh.getRange(r._row, 10).setValue(now_());
+      sh.getRange(r._row, 3, 1, 8).setValues([[shop, name, price, url, memo, String(r.created_by), String(r.created_at), now_()]]);
     } else {
       moveItemRow_(c.itemId); // 品目があるか確かめる
       id = Utilities.getUuid();
@@ -833,9 +845,7 @@ function moveDeleteCand_(id) {
     if (!r) throw new Error('not_found');
     const it = rows_('move_items').filter(x => x.id && String(x.id) === String(r.item_id))[0];
     if (it && String(it.chosen) === String(id)) {
-      const ish = sheet_('move_items');
-      ish.getRange(it._row, 6).setValue('');
-      ish.getRange(it._row, 10).setValue(now_());
+      sheet_('move_items').getRange(it._row, 6, 1, 5).setValues([['', String(it.memo), String(it.created_by), String(it.created_at), now_()]]);
       dirty_('move_items');
     }
     sheet_('move_cands').deleteRow(r._row);
@@ -849,15 +859,11 @@ function movePick_(itemId, candId) {
   const lock = LockService.getScriptLock(); lock.waitLock(10000);
   try {
     const it = moveItemRow_(itemId);
-    const sh = sheet_('move_items');
     if (candId) {
       const c = rows_('move_cands').filter(x => x.id && String(x.id) === String(candId))[0];
       if (!c || String(c.item_id) !== String(itemId)) throw new Error('not_found');
-      sh.getRange(it._row, 6).setValue(String(candId));
-    } else {
-      sh.getRange(it._row, 6).setValue('');
     }
-    sh.getRange(it._row, 10).setValue(now_());
+    sheet_('move_items').getRange(it._row, 6, 1, 5).setValues([[candId ? String(candId) : '', String(it.memo), String(it.created_by), String(it.created_at), now_()]]);
     dirty_('move_items');
     return getMove_();
   } finally { lock.releaseLock(); }
@@ -881,8 +887,12 @@ function moveOrder_(ids) {
     const keys = rows.map(sortKey_).sort((a, b) => a - b);
     // 同じ値が混ざっていたら連番にする
     for (let i = 1; i < keys.length; i++) if (keys[i] <= keys[i - 1]) keys[i] = keys[i - 1] + 1;
-    const sh = sheet_('move_items');
-    ids.forEach((id, i) => { const r = rows.filter(x => String(x.id) === id)[0]; sh.getRange(r._row, 12).setValue(String(keys[i])); });
+    // 並び順の列をまとめて読み書きする（1行ずつ書くと遅い）
+    const sh = sheet_('move_items'), last = sh.getLastRow();
+    const col = sh.getRange(2, 12, last - 1, 1).getValues();
+    ids.forEach((id, i) => { const r = rows.filter(x => String(x.id) === id)[0]; col[r._row - 2][0] = String(keys[i]); });
+    rows_('move_items').forEach(r => { if (r.id && num_(r.sort) == null && ids.indexOf(String(r.id)) < 0) col[r._row - 2][0] = String(r._row); });
+    sh.getRange(2, 12, last - 1, 1).setValues(col);
     dirty_('move_items');
     return getMove_();
   } finally { lock.releaseLock(); }
