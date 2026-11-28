@@ -157,9 +157,27 @@ function entryRow(e) {
 
 /* ---------- 画面：未登録 ---------- */
 function renderNotRegistered(msg) {
+  if (!msg && isIOS() && isStandalone()) {
+    // iPhoneのホーム画面のアプリは、Safariと登録を共有しない
+    $app.innerHTML = '<div class="screen"><div class="center">' + appIcon(96) +
+      '<div class="b" style="font-size:18px">ホーム画面に追加し直してください</div>' +
+      '<div class="sub" style="line-height:1.8;text-align:left">1. このアイコンをホーム画面から削除<br>2. Safari（いつものブラウザ）で<br>　iwasaki09.github.io/futaribun を開く<br>3. もう一度「ホーム画面に追加」</div></div></div>';
+    return;
+  }
   $app.innerHTML = '<div class="screen"><div class="center">' + appIcon(96) +
     '<div class="b" style="font-size:20px">ふたりぶん</div>' +
     '<div class="sub" style="line-height:1.8">' + esc(msg || 'このアプリは2人専用です。') + '<br>招待リンクから開いてください。</div></div></div>';
+}
+/* iPhoneはホーム画面のアプリとSafariで登録を共有しないので、
+   Safariで開いている間はアドレスの#の後ろに登録を入れておき、ホーム画面に追加したときに一緒に持っていく
+   （#の後ろはサーバーに送られない） */
+function carryTokenInUrl() {
+  if (isIOS() && !isStandalone() && S.token) history.replaceState(history.state, '', location.pathname + '#k=' + S.token);
+}
+function takeTokenFromUrl() {
+  const hm = location.hash.match(/k=([0-9a-f]{64})/);
+  if (hm && !S.token) { S.token = hm[1]; lsSet('fb_token', S.token); S.me = null; lsSet('fb_me', null); }
+  if (hm && isStandalone()) history.replaceState(history.state, '', location.pathname);
 }
 function appIcon(size) {
   return '<svg width="' + size + '" height="' + size + '" viewBox="0 0 140 140" aria-hidden="true"><rect width="140" height="140" rx="32" fill="#F6F5F1"/><circle cx="56" cy="70" r="30" fill="#2F6FD6"/><circle cx="84" cy="70" r="30" fill="#E07A2E" fill-opacity="0.9"/><path d="M70 44a30 30 0 0 1 0 52a30 30 0 0 1 0-52z" fill="#1F2328"/></svg>';
@@ -691,7 +709,8 @@ document.addEventListener('click', ev => {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   const q = new URLSearchParams(location.search);
   const inv = q.get('invite'), draft = q.get('draft'), action = q.get('action');
-  if (inv || draft || action) history.replaceState(null, '', location.pathname);
+  if (inv || draft || action) history.replaceState(null, '', location.pathname + location.hash);
+  takeTokenFromUrl();
   if (inv && /\bLine\//i.test(navigator.userAgent)) {
     // LINEの中のブラウザでは登録しない（招待リンクを使わずに残しておく）
     $app.innerHTML = '<div class="screen"><div class="center">' + appIcon(96) +
@@ -713,6 +732,7 @@ document.addEventListener('click', ev => {
     }
   }
   if (!S.token) return renderNotRegistered();
+  carryTokenInUrl();
   S.summary = S.summary || (function () { const c = cacheGet('summary'); return c && c.month === thisMonth() ? c : null; })();
   S.settings = S.settings || cacheGet('settings');
   if (!S.me) { try { const r = await api('me'); S.me = r.person; lsSet('fb_me', r.person); } catch (e) { return renderNotRegistered(); } }
