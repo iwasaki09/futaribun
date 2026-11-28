@@ -34,20 +34,20 @@ function isIOSChrome() { return isIOS() && /CriOS/.test(navigator.userAgent); }
 function isAndroid() { return /Android/.test(navigator.userAgent); }
 
 const ICON = {
-  back: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1F2328" stroke-width="1.8" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
-  next: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1F2328" stroke-width="1.8" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
-  prev: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1F2328" stroke-width="1.8" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
+  back: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
+  next: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
+  prev: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
   cam: c => '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="' + c + '" stroke-width="1.8" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
   pen: c => '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="' + c + '" stroke-width="1.8" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>',
   photo: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#2F6FD6" stroke-width="1.8" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><circle cx="9" cy="9" r="1.8"/><path d="M20 15l-5-5-9 9"/></svg>',
   x: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8A8E94" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
-  share: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#1F2328" stroke-width="1.8" aria-hidden="true"><path d="M12 15V4M8 8l4-4 4 4M5 13v7h14v-7"/></svg>',
+  share: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 15V4M8 8l4-4 4 4M5 13v7h14v-7"/></svg>',
   home: c => '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="' + c + '" stroke-width="1.8" aria-hidden="true"><path d="M4 11l8-7 8 7v9H4z"/></svg>',
   chart: c => '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="' + c + '" stroke-width="1.8" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>',
   box: c => '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="' + c + '" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M4 8l8-4 8 4v9l-8 4-8-4z"/><path d="M4 8l8 4 8-4M12 12v9"/></svg>',
   menu: c => '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="' + c + '" stroke-width="1.8" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
-  up: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5C6066" stroke-width="2" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>',
-  down: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5C6066" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>'
+  up: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>',
+  down: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>'
 };
 
 const ERR = {
@@ -108,7 +108,7 @@ function loading(msg) {
   return dialog('<div class="spin"></div><div class="b s15" style="text-align:center">' + esc(msg) + '</div>');
 }
 function tabs(on) {
-  const b = (key, label, icon) => '<button data-go="' + key + '" class="' + (on === key ? 'on' : '') + '">' + icon(on === key ? '#1F2328' : '#5C6066') + label + '</button>';
+  const b = (key, label, icon) => '<button data-go="' + key + '" class="' + (on === key ? 'on' : '') + '">' + icon('currentColor') + label + '</button>';
   const list = [b('home', 'ホーム', ICON.home), b('result', '月の結果', ICON.chart)];
   if (moveTabOn()) list.push(b('move', '引っ越し', ICON.box));
   list.push(b('settings', '設定', ICON.menu));
@@ -129,7 +129,7 @@ function personCard(p, used, budget, note) {
   return '<div class="card" style="padding:14px;display:flex;flex-direction:column;gap:6px;' + (over ? 'border:1.5px solid var(--red)' : '') + '">' +
     '<div class="row" style="gap:6px"><span class="dot ' + p + '"></span><span class="s13" style="font-weight:500">' + nm(p) + '</span></div>' +
     '<span style="font-size:22px;font-weight:700" class="' + (over ? 'tred' : '') + '">' + yen(used) + '</span>' +
-    '<div class="pbar" style="' + (over ? 'background:#F3D2CE' : '') + '"><div style="width:' + pct(used, budget) + '%;background:' + (over ? 'var(--red)' : color) + '"></div></div>' +
+    '<div class="pbar" style="' + (over ? 'background:var(--redSoft)' : '') + '"><div style="width:' + pct(used, budget) + '%;background:' + (over ? 'var(--red)' : color) + '"></div></div>' +
     (over ? '<span class="s12 b tred">' + yen(used - budget) + ' オーバー</span>'
       : '<span class="s11 sub">' + yen(budget) + 'まで あと' + yen(budget - used) + '</span>') +
     (note ? '<span class="s11 sub">（' + esc(note) + '）</span>' : '') + '</div>';
@@ -225,7 +225,7 @@ function drawHome(d) {
     '<div class="grid2">' + personCard('k', d.k, d.budget.k, budgetNote(d, 'k')) + personCard('m', d.m, d.budget.m, budgetNote(d, 'm')) + '</div>' +
     (isIOS() && !isStandalone() ? '<button class="btn sm ghost" data-act="shortcode" style="border-color:var(--k);color:var(--k);font-weight:700">ホーム画面のアプリで使う（6桁のコードを出す）</button>' : '') +
     '<div class="grid2"><button class="big-btn primary" data-act="capture">' + ICON.cam('#FFFFFF') + '撮影する</button>' +
-    '<button class="big-btn outline" data-act="manual">' + ICON.pen('#1F2328') + '手入力</button></div>' +
+    '<button class="big-btn outline" data-act="manual">' + ICON.pen('currentColor') + '手入力</button></div>' +
     '<div class="between"><h2 class="h2" style="font-size:15px">最近の明細 <span class="s11 sub" style="font-weight:400">押すと詳細・修正</span></h2><button data-go="result" style="border:none;background:none;color:var(--k);font-size:13px">すべて見る</button></div>' +
     (d.recent.length ? '<div class="card list">' + d.recent.map(entryRow).join('') + '</div>'
       : '<div class="card pad sub s13" style="text-align:center">今月の記録はまだありません</div>') +
@@ -306,9 +306,9 @@ function renderReceipt() {
     '<div class="col" style="align-items:flex-end;gap:2px"><span class="s11 sub">支払額</span><span style="font-size:18px;font-weight:700">' + yen(d.total || sum) + '</span></div></div>' +
     (diff !== 0 ? '<div class="warn">品目の合計が支払額より ' + yen(Math.abs(diff)) + (diff > 0 ? ' 少ないです。品目の追加か金額の修正をしてください。' : ' 多いです。金額を確認してください。') + '</div>'
       : '<span class="s11 sub">割引・税は各品目に割り振り済み（品目の合計＝支払額）。点線の品名・金額は押すと直せます</span>') +
-    '<div class="row" style="gap:8px"><button class="btn sm" style="flex:1;height:36px;border-radius:18px;font-size:12px;background:#fff;border:1px solid var(--k);color:var(--k)" data-all="k">全部こうへい</button>' +
-    '<button class="btn sm" style="flex:1;height:36px;border-radius:18px;font-size:12px;background:#fff;border:1px solid var(--mText);color:var(--mText)" data-all="m">全部まあり</button>' +
-    '<button class="btn sm" style="flex:1;height:36px;border-radius:18px;font-size:12px;background:#fff;border:1px solid var(--ink);color:var(--ink)" data-all="b">全部2人</button></div>' +
+    '<div class="row" style="gap:8px"><button class="btn sm" style="flex:1;height:36px;border-radius:18px;font-size:12px;background:var(--card);border:1px solid var(--k);color:var(--k)" data-all="k">全部こうへい</button>' +
+    '<button class="btn sm" style="flex:1;height:36px;border-radius:18px;font-size:12px;background:var(--card);border:1px solid var(--mText);color:var(--mText)" data-all="m">全部まあり</button>' +
+    '<button class="btn sm" style="flex:1;height:36px;border-radius:18px;font-size:12px;background:var(--card);border:1px solid var(--ink);color:var(--ink)" data-all="b">全部2人</button></div>' +
     '<div class="card">' + d.items.map((it, i) =>
       '<div class="item"><div class="row" style="gap:8px">' +
       '<input class="name" data-i="' + i + '" data-f="name" value="' + esc(it.name) + '" aria-label="品名">' +
@@ -439,12 +439,12 @@ function drawResult(d) {
     carryLine(d).replace(/#F0A060/g, 'var(--mText)') +
     (overP.length ? '<div class="warn">' + overP.map(p => nm(p) + 'の' + yen(d[p] - d.budget[p])).join('、') + 'は、このままなら' + nextLabel + 'の予算から自動で差し引かれます（前借り）。</div>' : '') +
     (d.topups || []).map(t => '<div class="between s12"><span>追加 +' + yen(t.amount) + '（' + nm(t.person) + '）</span><button data-undo-topup="' + esc(t.id) + '" style="border:none;background:none;color:var(--sub);font-size:12px;height:32px">取り消す</button></div>').join('') +
-    '<button class="btn sm" style="background:#fff;border:1px solid var(--k);color:var(--k)" data-act="topup">交際費を追加で入れる</button></div>' : '';
+    '<button class="btn sm" style="background:var(--card);border:1px solid var(--k);color:var(--k)" data-act="topup">交際費を追加で入れる</button></div>' : '';
   $app.innerHTML = '<div class="screen"><div class="body">' +
-    '<div class="between"><button class="icon-btn" style="background:#fff" aria-label="前の月" data-month="-1">' + ICON.prev + '</button><h1 style="margin:0;font-size:18px">' + monthLabel(d.month) + '</h1>' +
-    '<button class="icon-btn" style="background:#fff;' + (d.month >= thisMonth() ? 'opacity:.3' : '') + '" aria-label="次の月" data-month="1" ' + (d.month >= thisMonth() ? 'disabled' : '') + '>' + ICON.next + '</button></div>' +
+    '<div class="between"><button class="icon-btn" style="background:var(--card)" aria-label="前の月" data-month="-1">' + ICON.prev + '</button><h1 style="margin:0;font-size:18px">' + monthLabel(d.month) + '</h1>' +
+    '<button class="icon-btn" style="background:var(--card);' + (d.month >= thisMonth() ? 'opacity:.3' : '') + '" aria-label="次の月" data-month="1" ' + (d.month >= thisMonth() ? 'disabled' : '') + '>' + ICON.next + '</button></div>' +
     '<div class="card pad col" style="gap:10px"><div class="between s13"><span><span class="sub">合計</span>　<b>' + yen(d.total) + ' / ' + yen(budget) + '</b></span>' +
-    '<button aria-label="この月の結果を共有" data-act="share" style="height:32px;padding:0 10px;border:1px solid var(--border);border-radius:16px;background:#fff;font-size:12px;display:flex;align-items:center;gap:4px">' + ICON.share + '共有</button></div>' +
+    '<button aria-label="この月の結果を共有" data-act="share" style="height:32px;padding:0 10px;border:1px solid var(--border);border-radius:16px;background:var(--card);font-size:12px;display:flex;align-items:center;gap:4px">' + ICON.share + '共有</button></div>' +
     personLine('k') + personLine('m') + '</div>' + borrowCard +
     (d.categories.length ? '<h2 class="h2">カテゴリ別</h2><div class="card pad col" style="gap:9px">' +
       d.categories.map(c => '<div class="catbar"><span>' + esc(c.name) + '</span><div class="t"><div style="width:' + pct(Math.abs(c.amount), max) + '%"></div></div><span style="text-align:right">' + yen(c.amount) + '</span></div>').join('') + '</div>' : '') +
@@ -526,7 +526,7 @@ function renderDetail() {
   S.screen = 'detail';
   enterSub();
   const e = S.entry;
-  const tag = w => '<span style="width:56px;text-align:center;font-size:11px;font-weight:700;color:#fff;background:' + (w === 'k' ? 'var(--k)' : w === 'm' ? 'var(--m)' : 'var(--b)') + ';border-radius:10px;padding:3px 0;flex-shrink:0">' + (w === 'b' ? '2人' : nm(w)) + '</span>';
+  const tag = w => '<span style="width:56px;text-align:center;font-size:11px;font-weight:700;color:#fff' + (w === 'b' ? ';color:var(--onInk)' : '') + ';background:' + (w === 'k' ? 'var(--k)' : w === 'm' ? 'var(--m)' : 'var(--b)') + ';border-radius:10px;padding:3px 0;flex-shrink:0">' + (w === 'b' ? '2人' : nm(w)) + '</span>';
   $app.innerHTML = '<div class="screen">' + bar('明細の詳細', S.backTo === 'result' ? 'result' : 'home') + '<div class="body">' +
     '<div class="card pad col" style="gap:8px"><div class="between"><span class="b" style="font-size:16px">' + esc(entryTitle(e)) + '</span><span class="b" style="font-size:18px">' + yen(e.total) + '</span></div>' +
     '<div class="between s12 sub"><span>' + (e.store ? 'レシートの日付 ' : '日付 ') + e.date.replace(/-/g, '/') + '</span><span>入力 ' + nm(e.inputBy) + '（' + esc(e.createdAt.slice(5, 16).replace('-', '/')) + '）</span></div>' +
@@ -574,11 +574,14 @@ function drawSettings() {
     '<h2 class="s12 sub" style="margin:8px 0 0;font-weight:500">記録</h2><div class="card"><div class="field">' +
     '<div class="col" style="gap:2px"><span>払った人も記録する</span><span class="s11 sub">共通財布をやめたとき用。オンで精算額を表示</span></div>' +
     '<button class="switch ' + (st.payerTracking ? 'on' : '') + '" role="switch" aria-checked="' + st.payerTracking + '" aria-label="払った人も記録する" data-act="payer"><span></span></button></div></div>' +
-    '<div class="between" style="margin-top:8px"><h2 class="s12 sub" style="margin:0;font-weight:500">カテゴリ</h2><button data-act="addCat" style="height:32px;padding:0 12px;border:1px solid var(--k);border-radius:16px;background:#fff;color:var(--k);font-size:12px">＋ 追加</button></div>' +
+    '<div class="between" style="margin-top:8px"><h2 class="s12 sub" style="margin:0;font-weight:500">カテゴリ</h2><button data-act="addCat" style="height:32px;padding:0 12px;border:1px solid var(--k);border-radius:16px;background:var(--card);color:var(--k);font-size:12px">＋ 追加</button></div>' +
     '<div class="card">' + st.categories.map((c, i) => '<div class="field" style="padding:6px 8px 6px 16px"><span style="flex:1">' + esc(c) + '</span>' +
       '<button class="icon-btn" style="width:36px;height:36px" aria-label="上へ" data-cup="' + i + '">' + ICON.up + '</button>' +
       '<button class="icon-btn" style="width:36px;height:36px" aria-label="下へ" data-cdown="' + i + '">' + ICON.down + '</button>' +
       '<button style="border:none;background:none;color:var(--sub);font-size:12px;height:36px" data-cedit="' + i + '">編集</button></div>').join('') + '</div>' +
+    '<h2 class="s12 sub" style="margin:8px 0 0;font-weight:500">画面の明るさ（この端末だけ）</h2><div class="seg">' +
+    [['auto', '自動'], ['light', 'ライト'], ['dark', 'ダーク']].map(o => '<button data-theme-pick="' + o[0] + '" class="' + (themePref() === o[0] ? 'on' : '') + '">' + o[1] + '</button>').join('') + '</div>' +
+    '<span class="s11 sub" style="padding:0 4px">自動は、スマホのダークモードの設定に合わせます。</span>' +
     moveSettings(st) +
     '<h2 class="s12 sub" style="margin:8px 0 0;font-weight:500">端末</h2><div class="card">' +
     // 相手が登録済みなら「登録し直す」（スマホを替えた・ホーム画面のアプリで消えたとき用）、まだなら「招待する」
@@ -604,6 +607,16 @@ function drawSettings() {
     } catch (er) { toast(errMsg(er)); }
   });
 }
+/* 画面の明るさ（端末ごと）：auto＝スマホの設定に合わせる */
+function themePref() { return lsGet('fb_theme') || 'auto'; }
+function applyTheme() {
+  const pref = themePref();
+  const dark = pref === 'dark' || (pref === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+  const m = document.querySelector('meta[name=theme-color]'); if (m) m.setAttribute('content', dark ? '#16181C' : '#F6F5F1');
+}
+if (window.matchMedia) { const mq = window.matchMedia('(prefers-color-scheme: dark)'); (mq.addEventListener ? mq.addEventListener.bind(mq, 'change') : mq.addListener.bind(mq))(() => applyTheme()); }
+applyTheme();
 function moveSet(st) { return Object.assign({ budget: 1000000, tab: true }, st.move || {}); }
 function moveSettings(st) {
   const mv = moveSet(st);
@@ -611,7 +624,7 @@ function moveSettings(st) {
     '<div class="field"><label for="mvb">家具家電の予算</label><input id="mvb" inputmode="numeric" value="' + mv.budget + '"></div>' +
     '<div class="field"><div class="col" style="gap:2px"><span>引っ越しタブを出す</span><span class="s11 sub">引っ越しが終わったら隠せます。データは消えません</span></div>' +
     '<button class="switch ' + (mv.tab ? 'on' : '') + '" role="switch" aria-checked="' + mv.tab + '" aria-label="引っ越しタブを出す" data-act="moveTab"><span></span></button></div></div>' +
-    '<div class="between" style="margin-top:8px"><h2 class="s12 sub" style="margin:0;font-weight:500">引っ越しの部屋</h2><button data-act="addRoom" style="height:32px;padding:0 12px;border:1px solid var(--k);border-radius:16px;background:#fff;color:var(--k);font-size:12px">＋ 追加</button></div>' +
+    '<div class="between" style="margin-top:8px"><h2 class="s12 sub" style="margin:0;font-weight:500">引っ越しの部屋</h2><button data-act="addRoom" style="height:32px;padding:0 12px;border:1px solid var(--k);border-radius:16px;background:var(--card);color:var(--k);font-size:12px">＋ 追加</button></div>' +
     '<div class="card">' + mvRooms().map((c, i) => '<div class="field" style="padding:6px 8px 6px 16px"><span style="flex:1;display:flex;flex-direction:column;gap:1px"><span>' + esc(c) + '</span><span class="s11 sub">' + roomTabLabel(c) + '</span></span>' +
       '<button class="icon-btn" style="width:36px;height:36px" aria-label="上へ" data-mrup="' + i + '">' + ICON.up + '</button>' +
       '<button class="icon-btn" style="width:36px;height:36px" aria-label="下へ" data-mrdown="' + i + '">' + ICON.down + '</button>' +
@@ -807,6 +820,7 @@ document.addEventListener('click', ev => {
   if (ds.undoTopup) return undoTopup(ds.undoTopup);
   if (ds.mvcat) { S.moveCat = ds.mvcat; return drawMove(); }
   if (ds.mvitem) { if (mvSaving(ds.mvitem)) { toast('保存が終わるまで少し待ってください'); return; } S.moveItemId = ds.mvitem; return go('moveItem'); }
+  if (ds.themePick) { lsSet('fb_theme', ds.themePick); applyTheme(); return drawSettings(); }
   if (ds.mvcheck) {
     const it = S.move.items.filter(x => x.id === ds.mvcheck)[0]; if (!it) return;
     if (mvSaving(it.id)) { toast('保存が終わるまで少し待ってください'); return; }
@@ -926,7 +940,7 @@ function drawMove() {
       '<span class="s13 b">' + esc(r) + ' <span class="s11 sub" style="font-weight:400">' + (its.length ? its.length + '件' + (sum ? '・' + yen(sum) : '') : '') + '</span></span>' +
       '<button data-mvaddroom="' + esc(r) + '" aria-label="' + esc(r) + 'に追加" style="height:28px;padding:0 10px;border:none;background:none;color:var(--k);font-size:12px">＋ 追加</button></div>' +
       (its.length ? '<div class="card list">' + grp(todo, 'consider') + grp(done, 'bought') + '</div>'
-        : '<div class="card sub s12" style="padding:10px 14px;background:#FAF9F6">まだありません</div>') + '</div>';
+        : '<div class="card sub s12" style="padding:10px 14px;background:var(--soft)">まだありません</div>') + '</div>';
   }).join('');
   $app.innerHTML = '<div class="screen"><div class="body">' +
     '<div class="col" style="gap:2px;min-height:44px;justify-content:center"><span class="s12 sub">2人で登録・合計を確認</span><h1 style="margin:0;font-size:20px">引っ越しの買い物</h1></div>' +
@@ -935,7 +949,7 @@ function drawMove() {
     head +
     '<span class="s12 sub" style="padding:0 4px">家具家電＋日用品の見込み <b style="color:var(--ink)">' + yen(d.all.expect) + '</b>（購入済み ' + yen(d.all.bought) + '）</span>' +
     '<div class="between"><h2 class="h2" style="font-size:15px">' + esc(c) + ' <span class="s11 sub" style="font-weight:400">まだ買っていない物 ' + left + '件</span></h2>' +
-    '<button data-act="moveAdd" style="height:32px;padding:0 12px;border:1px solid var(--k);border-radius:16px;background:#fff;color:var(--k);font-size:12px">＋ 追加</button></div>' +
+    '<button data-act="moveAdd" style="height:32px;padding:0 12px;border:1px solid var(--k);border-radius:16px;background:var(--card);color:var(--k);font-size:12px">＋ 追加</button></div>' +
     '<span class="s11 sub" style="padding:0 4px;margin-top:-8px">左の○で購入済みに。長押しして上下に動かすと並べ替え（同じ部屋の中）</span>' +
     sections + '</div>' + tabs('move') + '</div>';
   bindDrag();
@@ -945,7 +959,7 @@ function moveRow(i) {
   const sub = [i.cands.length ? '候補 ' + i.cands.length + '件' : '', ch ? (ch.shop || ch.name) : '', !i.cands.length && i.memo ? i.memo : ''].filter(Boolean).join('・');
   const done = i.status === 'bought', saving = mvSaving(i.id);
   return '<div class="li mvrow" role="button" tabindex="0" data-mvitem="' + esc(i.id) + '" style="cursor:pointer;' + (done || saving ? 'opacity:.55;' : '') + '">' +
-    '<button class="mvcheck" data-mvcheck="' + esc(i.id) + '" aria-label="' + esc(i.name) + 'を' + (done ? '検討中に戻す' : '購入済みにする') + '" style="' + (done ? 'background:var(--ink);border-color:var(--ink)' : '') + '">' + (done ? ICON_CHECK : '') + '</button>' +
+    '<button class="mvcheck" data-mvcheck="' + esc(i.id) + '" aria-label="' + esc(i.name) + 'を' + (done ? '検討中に戻す' : '購入済みにする') + '" style="' + (done ? 'background:var(--k);border-color:var(--k)' : '') + '">' + (done ? ICON_CHECK : '') + '</button>' +
     '<div style="flex:1;display:flex;flex-direction:column;gap:3px;min-width:0">' +
     '<span style="font-size:14px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(i.name) + '</span>' +
     (sub ? '<span class="s11 sub" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(sub) + '</span>' : '') + '</div>' +
@@ -1028,7 +1042,7 @@ function renderMoveItem() {
   $app.innerHTML = '<div class="screen">' + bar('品目の詳細', 'move') + '<div class="body">' +
     '<div class="card pad col" style="gap:8px"><div class="between" style="align-items:flex-start"><div class="col" style="gap:3px;min-width:0">' +
     '<span class="b" style="font-size:17px;word-break:break-all">' + esc(i.name) + '</span><span class="s12 sub">' + esc(i.category) + '・登録 ' + esc(nm(i.by)) + '</span></div>' +
-    '<button data-act="moveEdit" style="height:32px;padding:0 12px;border:1px solid var(--border);border-radius:16px;background:#fff;font-size:12px;flex-shrink:0">名前・金額を直す</button></div>' +
+    '<button data-act="moveEdit" style="height:32px;padding:0 12px;border:1px solid var(--border);border-radius:16px;background:var(--card);font-size:12px;flex-shrink:0">名前・金額を直す</button></div>' +
     '<div class="row" style="align-items:baseline;gap:8px">' + (i.amount == null ? '<span class="s15 sub b">金額未定</span>' : '<span style="font-size:24px;font-weight:700">' + yen(i.amount) + '</span><span class="s12 sub">' + sourceLabel(i) + '</span>') + '</div>' +
     (i.est != null && i.source !== 'est' ? '<span class="s11 sub">だいたいの金額 ' + yen(i.est) + '</span>' : '') +
     (i.memo ? '<span class="s13" style="line-height:1.6;word-break:break-all">' + esc(i.memo) + '</span>' : '') + '</div>' +
@@ -1036,7 +1050,7 @@ function renderMoveItem() {
     '<div class="col" style="gap:8px"><span class="s13 b">状態</span><div class="seg" style="grid-template-columns:repeat(2,minmax(0,1fr))">' + Object.keys(MV_STATUS).map(s =>
       '<button data-mvstatus="' + s + '" class="' + (i.status === s ? 'on' : '') + '">' + MV_STATUS[s] + '</button>').join('') + '</div></div>' +
     '<div class="between"><h2 class="h2">候補 <span class="s11 sub" style="font-weight:400">安い順</span></h2>' +
-    '<button data-act="candAdd" style="height:32px;padding:0 12px;border:1px solid var(--k);border-radius:16px;background:#fff;color:var(--k);font-size:12px">＋ 候補を追加</button></div>' +
+    '<button data-act="candAdd" style="height:32px;padding:0 12px;border:1px solid var(--k);border-radius:16px;background:var(--card);color:var(--k);font-size:12px">＋ 候補を追加</button></div>' +
     (i.cands.length ? i.cands.map(c => candCard(i, c)).join('')
       : '<div class="card pad sub s13" style="text-align:center;line-height:1.7">候補はまだありません。<br>お店や商品のリンクを貼ると商品名が入ります</div>') +
     '<span class="s11 sub" style="line-height:1.6">「これにする」を押すと、その金額が品目の金額になります。選んでいない間は、いちばん安い候補の金額で見込みを出します。買ったら状態を「購入済み」にしてください。</span>' +
@@ -1055,9 +1069,9 @@ function candCard(i, c) {
     (c.memo ? '<span class="s12" style="line-height:1.6;word-break:break-all">' + esc(c.memo) + '</span>' : '') +
     '<span class="s11 sub">登録 ' + esc(nm(c.by)) + '</span>' +
     '<div class="row" style="gap:8px">' +
-    (isHttp(c.url) ? '<a href="' + esc(c.url) + '" target="_blank" rel="noopener noreferrer" style="flex:1;height:38px;border-radius:10px;border:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:13px;color:var(--ink);text-decoration:none;background:#fff">リンクを開く</a>' : '') +
-    '<button data-mvpick="' + esc(c.id) + '" style="flex:1;height:38px;border-radius:10px;font-size:13px;font-weight:700;' + (on ? 'border:1px solid var(--border);background:#fff;color:var(--sub)' : 'border:none;background:var(--k);color:#fff') + '">' + (on ? '選ぶのをやめる' : 'これにする') + '</button>' +
-    '<button data-mvcand="' + esc(c.id) + '" style="width:56px;height:38px;border-radius:10px;border:1px solid var(--border);background:#fff;font-size:12px">直す</button></div></div>';
+    (isHttp(c.url) ? '<a href="' + esc(c.url) + '" target="_blank" rel="noopener noreferrer" style="flex:1;height:38px;border-radius:10px;border:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:13px;color:var(--ink);text-decoration:none;background:var(--card)">リンクを開く</a>' : '') +
+    '<button data-mvpick="' + esc(c.id) + '" style="flex:1;height:38px;border-radius:10px;font-size:13px;font-weight:700;' + (on ? 'border:1px solid var(--border);background:var(--card);color:var(--sub)' : 'border:none;background:var(--k);color:#fff') + '">' + (on ? '選ぶのをやめる' : 'これにする') + '</button>' +
+    '<button data-mvcand="' + esc(c.id) + '" style="width:56px;height:38px;border-radius:10px;border:1px solid var(--border);background:var(--card);font-size:12px">直す</button></div></div>';
 }
 
 /* 書き込み：画面は先に変えておき（mvRecalc で金額・合計を計算し直す）、保存は裏で順番に送る。
