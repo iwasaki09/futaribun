@@ -20,7 +20,14 @@ const SHEETS = {
   topups: ['id', 'created_at', 'month', 'person', 'amount', 'by', 'deleted'],
   settings: ['key', 'value'],
   move_items: ['id', 'category', 'name', 'est', 'status', 'chosen', 'memo', 'created_by', 'created_at', 'updated_at', 'room', 'sort'],
-  move_cands: ['id', 'item_id', 'shop', 'name', 'price', 'url', 'memo', 'created_by', 'created_at', 'updated_at']
+  move_cands: ['id', 'item_id', 'shop', 'name', 'price', 'url', 'memo', 'created_by', 'created_at', 'updated_at'],
+  lv_entries: ['id', 'created_at', 'date', 'store', 'total', 'input_by', 'payer', 'memo', 'deleted', 'updated_at', 'fixed_id', 'pending'],
+  lv_items: ['entry_id', 'idx', 'name', 'category', 'amount'],
+  lv_marks: ['month', 'key', 'value', 'by', 'updated_at'],
+  lv_fixed: ['id', 'name', 'category', 'amount', 'day', 'variable', 'deleted', 'sort', 'created_at'],
+  shop_items: ['id', 'name', 'note', 'by', 'created_at', 'done', 'done_at', 'sort', 'deleted'],
+  goals: ['id', 'name', 'target', 'due', 'mode', 'monthly', 'source', 'created_at', 'sort', 'deleted', 'start_month', 'created_by'],
+  goal_moves: ['id', 'goal_id', 'month', 'amount', 'kind', 'by', 'created_at', 'memo', 'deleted']
 };
 
 /* ========== 入口 ========== */
@@ -53,7 +60,7 @@ function route_(b) {
     case 'entry': auth_(b.token); return getEntry_(b.id);
     case 'save': return bumped_(saveEntry_(auth_(b.token), b.entry));
     case 'delete': auth_(b.token); return bumped_(deleteEntry_(b.id));
-    case 'read': auth_(b.token); return readReceipt_(b.image, b.mime);
+    case 'read': auth_(b.token); return readReceipt_(b.image, b.mime, b.kind);
     case 'draft': auth_(b.token); return getDraft_(b.id);
     case 'putDraft': auth_(b.token); return putDraft_(b.draft);
     case 'settings': auth_(b.token); return getSettings_();
@@ -76,6 +83,30 @@ function route_(b) {
     case 'moveTab': auth_(b.token); return moveTab_(b.on);
     case 'moveOrder': auth_(b.token); return moveBumped_(() => moveOrder_(b.ids));
     case 'moveRooms': auth_(b.token); return moveBumped_(() => moveRooms_(b.names, b.renames, b.tabs));
+    case 'feature': auth_(b.token); return setFeature_(b.key, b.on);
+    case 'lvMonth': return getLvMonth_(auth_(b.token), b.month);
+    case 'lvEntry': auth_(b.token); return lvEntry_(b.id);
+    case 'lvSave': return lvSave_(auth_(b.token), b.entry);
+    case 'lvDelete': auth_(b.token); return lvDelete_(b.id);
+    case 'lvIncome': return lvSetIncome_(auth_(b.token), b.month, b.salary, b.bonus);
+    case 'lvMark': return lvSetMark_(auth_(b.token), b.month, b.key, b.value);
+    case 'lvConfig': auth_(b.token); return lvConfig_();
+    case 'lvCats': auth_(b.token); return lvSaveCats_(b.names, b.renames);
+    case 'lvCatBudget': auth_(b.token); return lvSetCatBudget_(b.cat, b.amount);
+    case 'lvTotal': auth_(b.token); lvSetTotal_(b.amount); return lvConfig_();
+    case 'lvFixedSave': auth_(b.token); return lvFixedSave_(b.fixed);
+    case 'lvFixedDelete': auth_(b.token); return lvFixedDelete_(b.id);
+    case 'shop': auth_(b.token); return shopList_();
+    case 'shopSave': return shopSave_(auth_(b.token), b.item);
+    case 'shopDone': auth_(b.token); return shopDone_(b.ids, b.done);
+    case 'shopDelete': auth_(b.token); return shopDelete_(b.ids);
+    case 'shopOrder': auth_(b.token); return shopOrder_(b.ids);
+    case 'goals': return goals_(auth_(b.token));
+    case 'goalSave': return goalSave_(auth_(b.token), b.goal);
+    case 'goalDelete': return goalDelete_(auth_(b.token), b.id);
+    case 'goalMove': return goalMove_(auth_(b.token), b.goalId, b.amount, b.memo);
+    case 'goalMoveDelete': return goalMoveDelete_(auth_(b.token), b.id);
+    case 'goalSurplus': return goalSurplus_(auth_(b.token), b.month, b.alloc);
     default: throw new Error('unknown_api');
   }
 }
@@ -280,7 +311,7 @@ function getSettings_() {
   const registered = {};
   rows_('devices').forEach(r => { if (String(r.label) === 'phone' && String(r.revoked) !== 'true') registered[r.person] = true; });
   return { budget: getBudget_(thisMonth_()), categories: getCategories_(), payerTracking: setting_('payer_tracking') === 'true', people: PEOPLE, registered: registered,
-    move: { budget: moveBudgetValue_(), tab: setting_('move_tab') !== 'false', rooms: moveRoomList_(), roomTabs: moveRoomTabs_() } };
+    move: { budget: moveBudgetValue_(), tab: setting_('move_tab') !== 'false', rooms: moveRoomList_(), roomTabs: moveRoomTabs_() }, features: features_() };
 }
 
 /** 今月から反映（過去の月はそのまま） */
@@ -544,13 +575,13 @@ function getSummary_(month) {
 
 /* ========== レシート読み取り（Claude API） ========== */
 
-function readReceipt_(base64, mime) {
+function readReceipt_(base64, mime, kind) {
   if (!base64) throw new Error('no_image');
   const props = PropertiesService.getScriptProperties();
   const key = props.getProperty('CLAUDE_API_KEY');
   if (!key) throw new Error('no_api_key');
   const model = props.getProperty('CLAUDE_MODEL') || 'claude-sonnet-5-5';
-  const cats = getCategories_();
+  const cats = kind === 'lv' ? lvCats_() : getCategories_(); // 生活費のレシートは生活費の費目で読む
   const prompt = [
     'この画像はレシート、またはネット通販・デリバリーの注文履歴のスクリーンショットです。読み取ってJSONだけを返してください（前後に説明を書かない）。',
     '形式: {"ok":true,"store":"店名","date":"YYYY-MM-DD","total":支払総額(整数),"tax_included":true,"lines":[{"name":"品名","price":その行の金額(整数),"category":"カテゴリ"}],"adjustments":[{"name":"割引・クーポン・送料・手数料など","price":金額(値引きはマイナス)}]}',
@@ -1034,6 +1065,446 @@ function testMove() {
   const d = getMove_();
   Logger.log('items=' + d.items.length + ' 家具家電 見込み=' + d.totals['家具家電'].expect + ' 未定=' + d.totals['家具家電'].unknown + ' 予算=' + d.budget);
   MOVE_TEST_URLS.forEach(u => { Logger.log(u + ' => ' + JSON.stringify(linkInfo_(u))); });
+}
+
+/* ========== 生活費（同棲後の家計簿） ==========
+   交際費とは別のシート（lv_*）に置き、交際費の数字には混ぜない。
+   2人が出す額は、その月の手取りの比率で「合計（初期30万円）」を割り振る。
+   手取りの金額は入れた本人にだけ返す（シートには置かず、スクリプトのプロパティに置く）。 */
+
+const LV_CATS_DEFAULT = ['食費', '日用品', '外食', '光熱費', '通信', 'ローン', '保険', 'サブスク', '交通', '医療', 'その他'];
+const LV_TOTAL_DEFAULT = 300000;
+
+function prevMonth_(m) { const p = m.split('-').map(Number); const d = new Date(p[0], p[1] - 2, 1); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2); }
+function monthArg_(m) { return /^\d{4}-\d{2}$/.test(m || '') ? m : thisMonth_(); }
+function jsonSetting_(key, def) { try { const v = JSON.parse(setting_(key) || 'null'); return v == null ? def : v; } catch (e) { return def; } }
+function featureOn_(key) { return setting_(key + '_tab') === 'true'; } // 生活費・買い物・貯金は、オンにするまで使わない
+function setFeature_(key, on) {
+  if (['lv', 'shop', 'goal'].indexOf(key) < 0) throw new Error('bad_feature');
+  setSetting_(key + '_tab', on ? 'true' : 'false');
+  return !!on;
+}
+function features_() { return { lv: featureOn_('lv'), shop: featureOn_('shop'), goal: featureOn_('goal') }; }
+
+function lvCats_() { const v = jsonSetting_('lv_categories', null); return v && v.length ? v.map(String) : LV_CATS_DEFAULT.slice(); }
+function lvCatBudgets_() { return jsonSetting_('lv_cat_budgets', {}) || {}; }
+
+/** その月の合計（変えた月から反映、過去の月はそのまま） */
+function lvTotal_(month) {
+  const list = jsonSetting_('lv_totals', []).filter(x => x.from <= month).sort((a, b) => a.from < b.from ? -1 : 1);
+  return list.length ? Number(list[list.length - 1].total) : LV_TOTAL_DEFAULT;
+}
+function lvSetTotal_(amount) {
+  const n = num_(amount);
+  if (n == null || n < 0 || n > 100000000) throw new Error('bad_amount');
+  const m = thisMonth_();
+  const list = jsonSetting_('lv_totals', []).filter(x => x.from !== m);
+  list.push({ from: m, total: n });
+  setSetting_('lv_totals', JSON.stringify(list));
+  return n;
+}
+
+/* ---- 手取り（本人だけが見られる） ---- */
+function incomeKey_(month, person) { return 'INC_' + person + '_' + month; }
+function getIncome_(month, person) {
+  const v = PropertiesService.getScriptProperties().getProperty(incomeKey_(month, person));
+  if (!v) return null;
+  try { const o = JSON.parse(v); return { salary: Number(o.s) || 0, bonus: Number(o.b) || 0 }; } catch (e) { return null; }
+}
+function lvSetIncome_(person, month, salary, bonus) {
+  month = monthArg_(month);
+  const s = num_(salary), b = num_(bonus) || 0;
+  if (s == null || s < 0 || s > 100000000 || b < 0 || b > 100000000) throw new Error('bad_amount');
+  PropertiesService.getScriptProperties().setProperty(incomeKey_(month, person), JSON.stringify({ s: s, b: b }));
+  return getLvMonth_(person, month);
+}
+
+/** 出す額：その月に2人とも入っていればその比率、まだなら前の月（最大24か月さかのぼる）の比率で「仮」 */
+function lvContrib_(month) {
+  const total = lvTotal_(month);
+  let mo = month, provisional = false, ratio = null;
+  for (let i = 0; i < 24; i++) {
+    const k = getIncome_(mo, 'k'), m = getIncome_(mo, 'm');
+    if (k && m && (k.salary + k.bonus + m.salary + m.bonus) > 0) {
+      ratio = { k: k.salary + k.bonus, m: m.salary + m.bonus };
+      break;
+    }
+    provisional = true; mo = prevMonth_(mo);
+  }
+  if (!ratio) ratio = { k: 1, m: 1 };
+  // まありの分を100円単位で切り捨て、端数はこうへいに付ける
+  const mAmt = Math.floor(total * ratio.m / (ratio.k + ratio.m) / 100) * 100;
+  const sum = ratio.k + ratio.m;
+  return { total: total, k: total - mAmt, m: mAmt, ratio: { k: Math.round(ratio.k / sum * 1000) / 10, m: Math.round(ratio.m / sum * 1000) / 10 }, provisional: provisional };
+}
+
+/* ---- 印（入金した・精算した・余りを振り分けた） ---- */
+function lvMarks_(month) {
+  const o = {};
+  rows_('lv_marks').forEach(r => { if (String(r.month) === month) o[String(r.key)] = String(r.value) === 'true'; });
+  return o;
+}
+function lvSetMark_(person, month, key, value) {
+  if (['paid_k', 'paid_m', 'settled', 'surplus_skip'].indexOf(key) < 0) throw new Error('bad_key');
+  month = monthArg_(month);
+  const sh = sheet_('lv_marks');
+  const r = rows_('lv_marks').filter(x => String(x.month) === month && String(x.key) === key)[0];
+  const row = [month, key, value ? 'true' : 'false', person, now_()];
+  if (r) sh.getRange(r._row, 1, 1, 5).setValues([row]); else sh.appendRow(row);
+  dirty_('lv_marks');
+  return getLvMonth_(person, month);
+}
+
+/* ---- 固定費 ---- */
+function lvFixedList_() {
+  return rows_('lv_fixed').filter(r => r.id && String(r.deleted) !== 'true')
+    .map(r => ({ id: String(r.id), name: String(r.name), category: String(r.category), amount: num_(r.amount), day: Number(r.day) || 1, variable: String(r.variable) === 'true', k: sortKey_(r) }))
+    .sort((a, b) => a.k - b.k);
+}
+function lvFixedSave_(f) {
+  f = f || {};
+  const name = String(f.name || '').trim().slice(0, 40);
+  if (!name) throw new Error('no_name');
+  const cats = lvCats_();
+  const cat = cats.indexOf(f.category) >= 0 ? f.category : cats[cats.length - 1];
+  const variable = !!f.variable;
+  const amount = variable ? '' : moneyIn_(f.amount);
+  if (!variable && !amount) throw new Error('bad_amount');
+  const day = Math.min(28, Math.max(1, Math.round(Number(f.day) || 1)));
+  const sh = sheet_('lv_fixed');
+  if (f.id) {
+    const r = rows_('lv_fixed').filter(x => String(x.id) === String(f.id))[0];
+    if (!r) throw new Error('not_found');
+    sh.getRange(r._row, 2, 1, 5).setValues([[name, cat, amount, String(day), String(variable)]]);
+  } else {
+    const max = rows_('lv_fixed').filter(x => x.id).reduce((m, x) => Math.max(m, sortKey_(x)), 0);
+    sh.appendRow([Utilities.getUuid(), name, cat, amount, String(day), String(variable), 'false', String(max + 1), now_()]);
+  }
+  dirty_('lv_fixed');
+  return lvConfig_();
+}
+function lvFixedDelete_(id) {
+  const r = rows_('lv_fixed').filter(x => String(x.id) === String(id))[0];
+  if (!r) throw new Error('not_found');
+  sheet_('lv_fixed').getRange(r._row, 7).setValue('true');
+  dirty_('lv_fixed');
+  return lvConfig_();
+}
+
+/** その月の固定費を明細に入れる（今月だけ・1回だけ。金額が変わるものは「金額待ち」で入れる） */
+function lvEnsureFixed_(person, month) {
+  if (month !== thisMonth_() || !featureOn_('lv')) return;
+  const fixed = lvFixedList_();
+  if (!fixed.length) return;
+  const done = {};
+  rows_('lv_entries').forEach(e => { if (e.fixed_id && fmtDate_(e.date).slice(0, 7) === month) done[String(e.fixed_id)] = true; });
+  const todo = fixed.filter(f => !done[f.id]);
+  if (!todo.length) return;
+  const lock = LockService.getScriptLock(); lock.waitLock(10000);
+  try {
+    dirty_('lv_entries');
+    rows_('lv_entries').forEach(e => { if (e.fixed_id && fmtDate_(e.date).slice(0, 7) === month) done[String(e.fixed_id)] = true; });
+    const esh = sheet_('lv_entries'), ish = sheet_('lv_items');
+    todo.filter(f => !done[f.id]).forEach(f => {
+      const id = Utilities.getUuid();
+      const date = month + '-' + ('0' + f.day).slice(-2);
+      const amt = f.variable ? 0 : f.amount;
+      esh.appendRow([id, now_(), date, f.name, String(amt), 'auto', 'c', '固定費', 'false', now_(), f.id, f.variable ? 'true' : 'false']);
+      ish.appendRow([id, '1', f.name, f.category, String(amt)]);
+    });
+    dirty_('lv_entries'); dirty_('lv_items');
+  } finally { lock.releaseLock(); }
+}
+
+/* ---- 明細 ---- */
+function lvToEntry_(e, its) {
+  const items = its.sort((a, b) => Number(a.idx) - Number(b.idx)).map(r => ({ name: String(r.name), category: String(r.category), amount: Number(r.amount) }));
+  return {
+    id: String(e.id), date: fmtDate_(e.date), store: String(e.store), memo: String(e.memo), total: Number(e.total),
+    inputBy: String(e.input_by), payer: String(e.payer || 'c'), createdAt: String(e.created_at), items: items,
+    fixedId: String(e.fixed_id || ''), pending: String(e.pending) === 'true'
+  };
+}
+function lvSave_(person, entry) {
+  if (!entry || !entry.items || !entry.items.length) throw new Error('no_items');
+  const cats = lvCats_();
+  const items = entry.items.map((it, i) => {
+    const amount = Math.round(Number(it.amount));
+    if (!isFinite(amount) || amount === 0) throw new Error('bad_amount');
+    return [null, String(i + 1), String(it.name || entry.memo || entry.store || '').slice(0, 100),
+      cats.indexOf(it.category) >= 0 ? String(it.category) : String(it.category || 'その他').slice(0, 12), String(amount)];
+  });
+  const total = items.reduce((s, r) => s + Number(r[4]), 0);
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(entry.date || '') ? entry.date : today_();
+  const payer = ['c', 'k', 'm'].indexOf(entry.payer) >= 0 ? entry.payer : 'c';
+  const lock = LockService.getScriptLock(); lock.waitLock(10000);
+  try {
+    const esh = sheet_('lv_entries'), ish = sheet_('lv_items');
+    let id = entry.id;
+    if (id) {
+      const row = rows_('lv_entries').filter(r => String(r.id) === String(id))[0];
+      if (!row) throw new Error('not_found');
+      // 金額を入れたら「金額待ち」は外れる
+      esh.getRange(row._row, 3, 1, 10).setValues([[date, String(entry.store || ''), String(total), String(row.input_by), payer, String(entry.memo || ''), 'false', now_(), String(row.fixed_id || ''), 'false']]);
+      const s2 = sheet_('lv_items');
+      rows_('lv_items').filter(r => String(r.entry_id) === String(id)).map(r => r._row).sort((a, b) => b - a).forEach(r => s2.deleteRow(r));
+      dirty_('lv_items');
+    } else {
+      id = Utilities.getUuid();
+      esh.appendRow([id, now_(), date, String(entry.store || ''), String(total), person, payer, String(entry.memo || ''), 'false', now_(), '', 'false']);
+    }
+    items.forEach(r => { r[0] = id; });
+    ish.getRange(ish.getLastRow() + 1, 1, items.length, 5).setValues(items);
+    dirty_('lv_entries'); dirty_('lv_items');
+    return { id: id, total: total };
+  } finally { lock.releaseLock(); }
+}
+function lvDelete_(id) {
+  const row = rows_('lv_entries').filter(r => String(r.id) === String(id))[0];
+  if (!row) throw new Error('not_found');
+  sheet_('lv_entries').getRange(row._row, 9, 1, 2).setValues([['true', now_()]]);
+  dirty_('lv_entries');
+  return true;
+}
+function lvEntry_(id) {
+  const e = rows_('lv_entries').filter(r => String(r.id) === String(id) && String(r.deleted) !== 'true')[0];
+  if (!e) throw new Error('not_found');
+  return lvToEntry_(e, rows_('lv_items').filter(r => String(r.entry_id) === String(id)));
+}
+
+/** 月ごと・費目ごとの使用額（全期間） */
+function lvUsage_() {
+  if (MEMO.lvUsage) return MEMO.lvUsage;
+  const month = {};
+  rows_('lv_entries').forEach(e => { if (String(e.deleted) !== 'true') month[String(e.id)] = fmtDate_(e.date).slice(0, 7); });
+  const u = {};
+  rows_('lv_items').forEach(r => {
+    const mo = month[String(r.entry_id)]; if (!mo) return;
+    u[mo] = u[mo] || { total: 0, cats: {} };
+    const a = Number(r.amount) || 0;
+    u[mo].total += a; u[mo].cats[String(r.category)] = (u[mo].cats[String(r.category)] || 0) + a;
+  });
+  MEMO.lvUsage = u;
+  return u;
+}
+
+/** 貯金の「30万円の中から」の毎月の積立（その月に使える額から先に引く） */
+function lvSavingsIn_(month) {
+  return goalList_().filter(g => g.mode === 'monthly' && g.source === 'in' && !g.done && g.startMonth <= month)
+    .reduce((s, g) => s + (g.monthly || 0), 0);
+}
+
+function getLvMonth_(person, month) {
+  month = monthArg_(month);
+  lvEnsureFixed_(person, month);
+  const entries = rows_('lv_entries').filter(r => String(r.deleted) !== 'true' && fmtDate_(r.date).slice(0, 7) === month);
+  const byId = {}; entries.forEach(e => { byId[e.id] = []; });
+  rows_('lv_items').forEach(r => { if (byId[r.entry_id]) byId[r.entry_id].push(r); });
+  const list = entries.map(e => lvToEntry_(e, byId[e.id])).sort((a, b) => (a.date + a.createdAt) < (b.date + b.createdAt) ? 1 : -1);
+  const cats = lvCats_(), budgets = lvCatBudgets_();
+  const usage = lvUsage_();
+  const cur = usage[month] || { total: 0, cats: {} }, prev = usage[prevMonth_(month)] || { total: 0, cats: {} };
+  const names = cats.slice(); Object.keys(cur.cats).forEach(c => { if (names.indexOf(c) < 0) names.push(c); });
+  const catRows = names.map(c => ({ name: c, budget: num_(budgets[c]), spent: cur.cats[c] || 0, prev: prev.cats[c] || 0 }));
+  // 直近6か月の推移
+  const months = []; let mo = month; for (let i = 0; i < 6; i++) { months.unshift(mo); mo = prevMonth_(mo); }
+  const trend = { months: months, total: months.map(x => (usage[x] || { total: 0 }).total), cats: {} };
+  names.forEach(c => { trend.cats[c] = months.map(x => ((usage[x] || { cats: {} }).cats[c]) || 0); });
+  const contrib = lvContrib_(month);
+  const savingsIn = lvSavingsIn_(month);
+  const usable = contrib.total - savingsIn;
+  // 立て替え：自分のお金で払った分を、共通口座から返す
+  const reimburse = { k: 0, m: 0 };
+  list.forEach(e => { if (e.payer === 'k' || e.payer === 'm') reimburse[e.payer] += e.total; });
+  const marks = lvMarks_(month);
+  const mine = getIncome_(month, person);
+  return {
+    month: month, entries: list, cats: catRows, catNames: cats, trend: trend,
+    spent: cur.total, prevSpent: prev.total, usable: usable, savingsIn: savingsIn, remaining: usable - cur.total,
+    contrib: contrib, income: { mine: mine, entered: { k: !!getIncome_(month, 'k'), m: !!getIncome_(month, 'm') } },
+    paid: { k: !!marks.paid_k, m: !!marks.paid_m }, reimburse: reimburse, settled: !!marks.settled,
+    pending: list.filter(e => e.pending).length,
+    surplus: month < thisMonth_() ? Math.max(0, usable - cur.total) : 0, surplusDone: goalSurplusDone_(month),
+    people: PEOPLE
+  };
+}
+
+/** 設定画面用 */
+function lvConfig_() {
+  return { categories: lvCats_(), catBudgets: lvCatBudgets_(), total: lvTotal_(thisMonth_()), fixed: lvFixedList_() };
+}
+function lvSaveCats_(names, renames) {
+  const clean = (names || []).map(n => String(n).trim().slice(0, 12)).filter(Boolean).filter((n, i, a) => a.indexOf(n) === i).slice(0, 30);
+  if (!clean.length) throw new Error('empty');
+  setSetting_('lv_categories', JSON.stringify(clean));
+  // 名前を変えた費目は、予算と固定費も付け替える（過去の明細の費目名はそのまま）
+  const rn = renames || {}, b = lvCatBudgets_(), nb = {};
+  Object.keys(b).forEach(k => { const to = rn[k] || k; if (clean.indexOf(to) >= 0) nb[to] = b[k]; });
+  setSetting_('lv_cat_budgets', JSON.stringify(nb));
+  const sh = sheet_('lv_fixed');
+  rows_('lv_fixed').forEach(r => { if (r.id && rn[String(r.category)]) sh.getRange(r._row, 3).setValue(String(rn[String(r.category)])); });
+  dirty_('lv_fixed');
+  return lvConfig_();
+}
+function lvSetCatBudget_(cat, amount) {
+  const b = lvCatBudgets_();
+  const n = num_(amount);
+  if (n == null || n === 0) delete b[cat]; else { if (n < 0 || n > 100000000) throw new Error('bad_amount'); b[cat] = n; }
+  setSetting_('lv_cat_budgets', JSON.stringify(b));
+  return lvConfig_();
+}
+
+/* ========== 買い物リスト ========== */
+function shopList_() {
+  const items = rows_('shop_items').filter(r => r.id && String(r.deleted) !== 'true').map(r => ({
+    id: String(r.id), name: String(r.name), note: String(r.note), by: String(r.by), done: String(r.done) === 'true', k: sortKey_(r)
+  })).sort((a, b) => ((a.done) - (b.done)) || (a.k - b.k));
+  return { items: items, people: PEOPLE };
+}
+function shopSave_(person, it) {
+  it = it || {};
+  const name = String(it.name || '').trim().slice(0, 40);
+  if (!name) throw new Error('no_name');
+  const note = String(it.note || '').trim().slice(0, 60);
+  const lock = LockService.getScriptLock(); lock.waitLock(10000);
+  try {
+    const sh = sheet_('shop_items');
+    let id = it.id;
+    if (id) {
+      const r = rows_('shop_items').filter(x => String(x.id) === String(id))[0];
+      if (!r) throw new Error('not_found');
+      sh.getRange(r._row, 2, 1, 2).setValues([[name, note]]);
+    } else {
+      id = Utilities.getUuid();
+      const max = rows_('shop_items').filter(x => x.id).reduce((m, x) => Math.max(m, sortKey_(x)), 0);
+      sh.appendRow([id, name, note, person, now_(), 'false', '', String(max + 1), 'false']);
+    }
+    dirty_('shop_items');
+    const out = shopList_(); out.savedId = id;
+    return out;
+  } finally { lock.releaseLock(); }
+}
+/** ids の品を「買った」（done=true）か「まだ」にする。まとめて渡せる（レシートの読み取りから） */
+function shopDone_(ids, done) {
+  ids = (ids || []).map(String);
+  const sh = sheet_('shop_items');
+  rows_('shop_items').forEach(r => { if (ids.indexOf(String(r.id)) >= 0) sh.getRange(r._row, 6, 1, 2).setValues([[done ? 'true' : 'false', done ? now_() : '']]); });
+  dirty_('shop_items');
+  return shopList_();
+}
+function shopDelete_(ids) {
+  ids = (ids || []).map(String);
+  const sh = sheet_('shop_items');
+  rows_('shop_items').forEach(r => { if (ids.indexOf(String(r.id)) >= 0) sh.getRange(r._row, 9).setValue('true'); });
+  dirty_('shop_items');
+  return shopList_();
+}
+function shopOrder_(ids) {
+  ids = (ids || []).map(String).filter((x, i, a) => x && a.indexOf(x) === i).slice(0, 500);
+  const rows = rows_('shop_items').filter(r => r.id && ids.indexOf(String(r.id)) >= 0);
+  if (rows.length !== ids.length) throw new Error('not_found');
+  const keys = rows.map(sortKey_).sort((a, b) => a - b);
+  for (let i = 1; i < keys.length; i++) if (keys[i] <= keys[i - 1]) keys[i] = keys[i - 1] + 1;
+  const sh = sheet_('shop_items');
+  ids.forEach((id, i) => { const r = rows.filter(x => String(x.id) === id)[0]; sh.getRange(r._row, 8).setValue(String(keys[i])); });
+  dirty_('shop_items');
+  return shopList_();
+}
+
+/* ========== 貯金の目標 ==========
+   積み立て方：monthly＝毎月決まった額（source: in＝生活費の合計の中から / out＝合計とは別に）、surplus＝生活費の余りを入れる。
+   ここは記録だけで、実際のお金は動かさない。 */
+function goalList_() {
+  if (MEMO.goals) return MEMO.goals;
+  const moves = {};
+  rows_('goal_moves').forEach(m => { if (String(m.deleted) !== 'true') (moves[String(m.goal_id)] = moves[String(m.goal_id)] || []).push(m); });
+  MEMO.goals = rows_('goals').filter(r => r.id && String(r.deleted) !== 'true').map(r => {
+    const ms = (moves[String(r.id)] || []).map(m => ({ id: String(m.id), month: String(m.month), amount: Number(m.amount), kind: String(m.kind), by: String(m.by), memo: String(m.memo), createdAt: String(m.created_at) }))
+      .sort((a, b) => a.createdAt < b.createdAt ? 1 : -1);
+    const saved = ms.reduce((s, m) => s + m.amount, 0);
+    const target = num_(r.target) || 0;
+    return { id: String(r.id), name: String(r.name), target: target, due: String(r.due || ''), mode: String(r.mode) === 'surplus' ? 'surplus' : 'monthly',
+      monthly: num_(r.monthly) || 0, source: String(r.source) === 'out' ? 'out' : 'in', startMonth: String(r.start_month || thisMonth_()),
+      saved: saved, done: target > 0 && saved >= target, moves: ms, k: sortKey_(r) };
+  }).sort((a, b) => a.k - b.k);
+  return MEMO.goals;
+}
+/** 毎月の積立を、その月の分だけ自動で記録する（今月まで・1回だけ） */
+function goalEnsureMonthly_(person) {
+  if (!featureOn_('goal')) return;
+  const month = thisMonth_();
+  const todo = goalList_().filter(g => g.mode === 'monthly' && g.monthly > 0 && !g.done && g.startMonth <= month && !g.moves.some(m => m.kind === 'monthly' && m.month === month));
+  if (!todo.length) return;
+  const sh = sheet_('goal_moves');
+  todo.forEach(g => sh.appendRow([Utilities.getUuid(), g.id, month, String(g.monthly), 'monthly', 'auto', now_(), '毎月の積立', 'false']));
+  dirty_('goal_moves'); delete MEMO.goals;
+}
+function goals_(person) {
+  goalEnsureMonthly_(person);
+  return { goals: goalList_(), people: PEOPLE };
+}
+function goalSave_(person, g) {
+  g = g || {};
+  const name = String(g.name || '').trim().slice(0, 30);
+  if (!name) throw new Error('no_name');
+  const target = moneyIn_(g.target);
+  const due = /^\d{4}-\d{2}$/.test(g.due || '') ? g.due : '';
+  const mode = g.mode === 'surplus' ? 'surplus' : 'monthly';
+  const monthly = mode === 'monthly' ? moneyIn_(g.monthly) : '';
+  const source = g.source === 'out' ? 'out' : 'in';
+  const sh = sheet_('goals');
+  if (g.id) {
+    const r = rows_('goals').filter(x => String(x.id) === String(g.id))[0];
+    if (!r) throw new Error('not_found');
+    sh.getRange(r._row, 2, 1, 6).setValues([[name, target, due, mode, monthly, source]]);
+  } else {
+    const max = rows_('goals').filter(x => x.id).reduce((m, x) => Math.max(m, sortKey_(x)), 0);
+    sh.appendRow([Utilities.getUuid(), name, target, due, mode, monthly, source, now_(), String(max + 1), 'false', thisMonth_(), person]);
+  }
+  dirty_('goals'); delete MEMO.goals;
+  return goals_(person);
+}
+function goalDelete_(person, id) {
+  const r = rows_('goals').filter(x => String(x.id) === String(id))[0];
+  if (!r) throw new Error('not_found');
+  sheet_('goals').getRange(r._row, 10).setValue('true');
+  dirty_('goals'); delete MEMO.goals;
+  return goals_(person);
+}
+/** 手で足す（プラス）・取り崩す（マイナス） */
+function goalMove_(person, goalId, amount, memo) {
+  const n = num_(amount);
+  if (n == null || n === 0 || Math.abs(n) > 100000000) throw new Error('bad_amount');
+  if (!goalList_().some(g => g.id === String(goalId))) throw new Error('not_found');
+  sheet_('goal_moves').appendRow([Utilities.getUuid(), String(goalId), thisMonth_(), String(n), n > 0 ? 'manual' : 'withdraw', person, now_(), String(memo || '').slice(0, 60), 'false']);
+  dirty_('goal_moves'); delete MEMO.goals;
+  return goals_(person);
+}
+function goalMoveDelete_(person, id) {
+  const r = rows_('goal_moves').filter(x => String(x.id) === String(id))[0];
+  if (!r) throw new Error('not_found');
+  sheet_('goal_moves').getRange(r._row, 9).setValue('true');
+  dirty_('goal_moves'); delete MEMO.goals;
+  return goals_(person);
+}
+function goalSurplusDone_(month) { return rows_('goal_moves').some(m => String(m.deleted) !== 'true' && String(m.kind) === 'surplus' && String(m.month) === month) || lvMarks_(month).surplus_skip === true; }
+/** 生活費の余りを目標に振り分ける（alloc {目標id: 金額}。合計は余り以下） */
+function goalSurplus_(person, month, alloc) {
+  month = monthArg_(month);
+  const d = getLvMonth_(person, month);
+  const ids = Object.keys(alloc || {});
+  const sum = ids.reduce((s, k) => s + (num_(alloc[k]) || 0), 0);
+  if (sum <= 0 || sum > d.surplus) throw new Error('bad_amount');
+  const goals = goalList_();
+  const sh = sheet_('goal_moves');
+  ids.forEach(k => {
+    const n = num_(alloc[k]) || 0;
+    if (n <= 0) return;
+    if (!goals.some(g => g.id === k)) throw new Error('not_found');
+    sh.appendRow([Utilities.getUuid(), k, month, String(n), 'surplus', person, now_(), month + 'の余り', 'false']);
+  });
+  dirty_('goal_moves'); delete MEMO.goals;
+  return getLvMonth_(person, month);
 }
 
 /* ========== 共有テキスト ========== */
