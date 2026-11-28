@@ -806,11 +806,13 @@ document.addEventListener('click', ev => {
   if (ds.invite) return invite(ds.invite);
   if (ds.undoTopup) return undoTopup(ds.undoTopup);
   if (ds.mvcat) { S.moveCat = ds.mvcat; return drawMove(); }
-  if (ds.mvitem) { S.moveItemId = ds.mvitem; return go('moveItem'); }
+  if (ds.mvitem) { if (mvSaving(ds.mvitem)) { toast('保存が終わるまで少し待ってください'); return; } S.moveItemId = ds.mvitem; return go('moveItem'); }
   if (ds.mvcheck) {
     const it = S.move.items.filter(x => x.id === ds.mvcheck)[0]; if (!it) return;
+    if (mvSaving(it.id)) { toast('保存が終わるまで少し待ってください'); return; }
     const to = it.status === 'bought' ? 'consider' : 'bought';
-    return moveWrite('moveStatus', { id: it.id, status: to }, '保存しています', () => { toast(to === 'bought' ? '「' + it.name + '」を購入済みにしました' : '「' + it.name + '」を検討中に戻しました'); drawMove(); });
+    it.status = to; mvRecalc(S.move); drawMove();
+    return mvSend('moveStatus', { id: it.id, status: to }, '「' + it.name + '」を' + MV_STATUS[to] + 'にする');
   }
   if (ds.mvaddroom) return openMoveEdit(null, ds.mvaddroom);
   if (ds.mvfroom) { S.moveForm.room = ds.mvfroom === MV_NOROOM ? '' : ds.mvfroom; S.moveForm.dirty = true; return renderMoveEdit(); }
@@ -820,9 +822,15 @@ document.addEventListener('click', ev => {
   }
   if (ds.mredit) return editRoom(Number(ds.mredit));
   if (ds.mvfcat) { S.moveForm.category = ds.mvfcat; S.moveForm.dirty = true; return renderMoveEdit(); }
-  if (ds.mvstatus) { const it = mvItem(); if (!it || it.status === ds.mvstatus) return; return moveWrite('moveStatus', { id: it.id, status: ds.mvstatus }, '保存しています', () => { toast('「' + MV_STATUS[ds.mvstatus] + '」にしました'); renderMoveItem(); }); }
-  if (ds.mvpick) { const it = mvItem(); if (!it) return; const off = it.chosen === ds.mvpick; return moveWrite('candPick', { itemId: it.id, candId: off ? '' : ds.mvpick }, '保存しています', () => { toast(off ? '選ぶのをやめました' : 'この候補に決めました'); renderMoveItem(); window.scrollTo(0, 0); }); }
-  if (ds.mvcand) { const it = mvItem(); const c = it && it.cands.filter(x => x.id === ds.mvcand)[0]; if (c) openCand(c); return; }
+  if (ds.mvstatus) { const it = mvItem(); if (!it || it.status === ds.mvstatus) return; it.status = ds.mvstatus; mvRecalc(S.move); renderMoveItem(); return mvSend('moveStatus', { id: it.id, status: ds.mvstatus }, '「' + it.name + '」を' + MV_STATUS[ds.mvstatus] + 'にする'); }
+  if (ds.mvpick) {
+    const it = mvItem(); if (!it) return;
+    if (mvSaving(ds.mvpick)) { toast('保存が終わるまで少し待ってください'); return; }
+    const off = it.chosen === ds.mvpick;
+    it.chosen = off ? '' : ds.mvpick; mvRecalc(S.move); renderMoveItem(); window.scrollTo(0, 0);
+    return mvSend('candPick', { itemId: it.id, candId: off ? '' : ds.mvpick }, '「' + it.name + '」の候補を' + (off ? '選ぶのをやめる' : '選ぶ'));
+  }
+  if (ds.mvcand) { const it = mvItem(); const c = it && it.cands.filter(x => x.id === ds.mvcand)[0]; if (c && mvSaving(c.id)) { toast('保存が終わるまで少し待ってください'); return; } if (c) openCand(c); return; }
   switch (ds.act) {
     case 'capture': return openCapture();
     case 'manual': S.manual = null; return openManual();
@@ -880,7 +888,9 @@ async function renderMove() {
   if (!S.move || !S.move.rooms) $app.innerHTML = '<div class="screen"><div class="center"><div class="spin"></div></div>' + tabs('move') + '</div>';
   else drawMove();
   try {
-    S.move = await api('move'); cacheSet('move', S.move);
+    const d = await api('move');
+    if (mvPending) return; // 送っている途中の変更があるときは、画面の内容を優先する
+    S.move = d; cacheSet('move', d);
     if (S.screen === 'move' && !mvDrag) drawMove();
   } catch (e) { if (!S.token) return renderNotRegistered(); toast(errMsg(e)); }
 }
@@ -933,14 +943,14 @@ function drawMove() {
 function moveRow(i) {
   const ch = i.chosen ? i.cands.filter(x => x.id === i.chosen)[0] : null;
   const sub = [i.cands.length ? '候補 ' + i.cands.length + '件' : '', ch ? (ch.shop || ch.name) : '', !i.cands.length && i.memo ? i.memo : ''].filter(Boolean).join('・');
-  const done = i.status === 'bought';
-  return '<div class="li mvrow" role="button" tabindex="0" data-mvitem="' + esc(i.id) + '" style="cursor:pointer;' + (done ? 'opacity:.55;' : '') + '">' +
+  const done = i.status === 'bought', saving = mvSaving(i.id);
+  return '<div class="li mvrow" role="button" tabindex="0" data-mvitem="' + esc(i.id) + '" style="cursor:pointer;' + (done || saving ? 'opacity:.55;' : '') + '">' +
     '<button class="mvcheck" data-mvcheck="' + esc(i.id) + '" aria-label="' + esc(i.name) + 'を' + (done ? '検討中に戻す' : '購入済みにする') + '" style="' + (done ? 'background:var(--ink);border-color:var(--ink)' : '') + '">' + (done ? ICON_CHECK : '') + '</button>' +
     '<div style="flex:1;display:flex;flex-direction:column;gap:3px;min-width:0">' +
     '<span style="font-size:14px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(i.name) + '</span>' +
     (sub ? '<span class="s11 sub" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(sub) + '</span>' : '') + '</div>' +
     '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:2px;flex-shrink:0">' +
-    (i.amount == null ? '<span class="s13 sub">金額未定</span>' : '<span class="b">' + yen(i.amount) + '</span><span class="s11 sub">' + (done ? '購入済み' : sourceLabel(i)) + '</span>') + '</div></div>';
+    (saving ? '<span class="s12 sub">保存中…</span>' : i.amount == null ? '<span class="s13 sub">金額未定</span>' : '<span class="b">' + yen(i.amount) + '</span><span class="s11 sub">' + (done ? '購入済み' : sourceLabel(i)) + '</span>') + '</div></div>';
 }
 
 /* ---- 長押しで並べ替え（同じ部屋・同じ状態の中だけ） ---- */
@@ -995,14 +1005,13 @@ function pressEnd() {
   const ids = [...p.grp.children].map(r => r.dataset.mvitem);
   if (ids.join(',') === p.before) return;
   // 先に画面の並びを変えておき、裏で保存する
-  const pos = {}; ids.forEach((id, i) => { pos[id] = i; });
-  const old = S.move.items.slice();
-  const idx = S.move.items.map((it, i) => pos[it.id] != null ? i : -1).filter(i => i >= 0);
   const moved = ids.map(id => S.move.items.filter(it => it.id === id)[0]);
-  idx.forEach((k, j) => { S.move.items[k] = moved[j]; });
-  cacheSet('move', S.move);
-  api('moveOrder', { ids }).then(d => { S.move = d; cacheSet('move', d); if (S.screen === 'move' && !mvDrag) drawMove(); })
-    .catch(e => { S.move.items = old; if (S.screen === 'move') drawMove(); toast('並べ替えを保存できませんでした（' + errMsg(e) + '）'); });
+  const keys = moved.map(it => it.k || 0).sort((a, b) => a - b);
+  for (let i = 1; i < keys.length; i++) if (keys[i] <= keys[i - 1]) keys[i] = keys[i - 1] + 1;
+  moved.forEach((it, i) => { it.k = keys[i]; });
+  mvRecalc(S.move);
+  if (ids.some(mvSaving)) return; // 保存中の行があるときは、並びは画面だけ（保存後に最新へ戻る）
+  mvSend('moveOrder', { ids }, '並べ替え');
 }
 document.addEventListener('touchmove', e => { if (mvDrag) pressMove(e.touches[0].clientX, e.touches[0].clientY, e); }, { passive: false });
 document.addEventListener('mousemove', e => { if (mvDrag) pressMove(e.clientX, e.clientY, e); });
@@ -1035,6 +1044,8 @@ function renderMoveItem() {
 }
 function candCard(i, c) {
   const on = i.chosen === c.id;
+  if (mvSaving(c.id)) return '<div class="card pad col" style="gap:6px;opacity:.55"><span class="s12 sub">' + esc(c.shop || 'お店未入力') + '・保存中…</span><span style="font-size:14px;font-weight:500;word-break:break-all">' + esc(c.name || '（商品名なし）') + '</span>' +
+    '<span class="b">' + (c.price == null ? '金額なし' : yen(c.price)) + '</span></div>';
   return '<div class="card pad col" style="gap:8px;' + (on ? 'border:1.5px solid var(--k)' : '') + '">' +
     '<div class="between" style="align-items:flex-start"><div class="col" style="gap:3px;min-width:0">' +
     (on ? '<span style="font-size:10px;font-weight:700;color:#fff;background:var(--k);border-radius:8px;padding:2px 7px;align-self:flex-start">これにした</span>' : '') +
@@ -1049,23 +1060,60 @@ function candCard(i, c) {
     '<button data-mvcand="' + esc(c.id) + '" style="width:56px;height:38px;border-radius:10px;border:1px solid var(--border);background:#fff;font-size:12px">直す</button></div></div>';
 }
 
-/* 書き込み：結果（最新の一覧）で画面を描き直す。失敗したら入力はそのままで再試行できる */
-async function moveWrite(name, payload, msg, after) {
-  loading(msg || '保存しています');
-  try {
-    const d = await api(name, payload);
-    S.move = d; cacheSet('move', d);
-    closeDialog();
-    if (after) after(d);
-    return d;
-  } catch (e) {
-    const dd = dialog('<div class="b s15">保存できませんでした</div><div class="s12 sub" style="line-height:1.6">' +
-      (String(e.message) === 'network' ? '電波の良い場所でもう一度お試しください。' : esc(errMsg(e))) + '入力した内容はそのまま残っています。</div>' +
-      '<button class="btn sm primary" id="retry">もう一度</button><button class="btn sm ghost" id="closeD">閉じる</button>');
-    dd.querySelector('#retry').onclick = () => moveWrite(name, payload, msg, after);
-    dd.querySelector('#closeD').onclick = closeDialog;
-  }
+/* 書き込み：画面は先に変えておき（mvRecalc で金額・合計を計算し直す）、保存は裏で順番に送る。
+   送り終わって待ちがなくなったら、データ側の最新で入れ替える。失敗したら知らせて、もう一度送るか最新に戻す。 */
+let mvChain = Promise.resolve(), mvPending = 0;
+function mvRecalc(d) {
+  d.items.forEach(i => {
+    i.cands.sort((a, b) => ((a.price == null) - (b.price == null)) || ((a.price || 0) - (b.price || 0)));
+    const ch = i.cands.filter(c => c.id === i.chosen)[0] || null;
+    if (!ch) i.chosen = '';
+    const priced = i.cands.filter(c => c.price != null);
+    i.amount = null; i.source = '';
+    if (ch && ch.price != null) { i.amount = ch.price; i.source = 'chosen'; }
+    else if (!ch && priced.length) { i.amount = priced[0].price; i.source = 'cheapest'; }
+    else if (i.est != null) { i.amount = i.est; i.source = 'est'; }
+  });
+  d.items.sort((a, b) => ((a.status === 'bought') - (b.status === 'bought')) || ((a.k || 0) - (b.k || 0)));
+  d.totals = {};
+  d.cats.forEach(c => { d.totals[c] = { expect: 0, bought: 0, unknown: 0, count: 0 }; });
+  d.items.forEach(i => {
+    const t = d.totals[i.category]; if (!t) return;
+    t.count++;
+    if (i.amount == null) { t.unknown++; return; }
+    t.expect += i.amount;
+    if (i.status === 'bought') t.bought += i.amount;
+  });
+  d.all = { expect: d.cats.reduce((a, c) => a + d.totals[c].expect, 0), bought: d.cats.reduce((a, c) => a + d.totals[c].bought, 0) };
+  cacheSet('move', d);
 }
+function mvRedraw() {
+  if (mvDrag) return;
+  if (S.screen === 'move') drawMove();
+  else if (S.screen === 'moveItem') { if (mvItem()) renderMoveItem(); else go('move'); }
+}
+/** label：失敗したときに何の保存だったかを出す言葉。onOk(d)：成功したときに受け取った最新で行う追加の処理 */
+function mvSend(name, payload, label, onOk) {
+  mvPending++;
+  const run = () => api(name, payload);
+  mvChain = mvChain.then(run).then(d => {
+    mvPending--;
+    if (onOk) onOk(d);
+    if (!mvPending) { S.move = d; cacheSet('move', d); mvRedraw(); }
+  }, e => {
+    mvPending--;
+    const dd = dialog('<div class="b s15">保存できませんでした</div><div class="s12 sub" style="line-height:1.6">' + esc(label) + '<br>' +
+      (String(e.message) === 'network' ? '電波の良い場所でもう一度お試しください。' : esc(errMsg(e))) + '</div>' +
+      '<button class="btn sm primary" id="retry">もう一度送る</button><button class="btn sm ghost" id="closeD">やめる（最新の状態に戻す）</button>');
+    dd.querySelector('#retry').onclick = () => { closeDialog(); mvSend(name, payload, label, onOk); };
+    dd.querySelector('#closeD').onclick = () => { closeDialog(); mvReload(); };
+  });
+}
+function mvReload() {
+  api('move').then(d => { if (mvPending) return; S.move = d; cacheSet('move', d); mvRedraw(); }).catch(e => toast(errMsg(e)));
+}
+function mvTmpId() { return 'tmp_' + Date.now() + Math.floor(Math.random() * 1000); }
+function mvSaving(id) { return String(id || '').indexOf('tmp_') === 0; }
 
 /* 品目の追加・修正 */
 function openMoveEdit(item, room) {
@@ -1096,18 +1144,39 @@ function renderMoveEdit() {
 function saveMoveItem() {
   const f = S.moveForm;
   if (!f.name.trim()) { toast('名前を入れてください'); return; }
-  moveWrite('moveSave', { item: { id: f.id, name: f.name, category: f.category, est: f.est, memo: f.memo, room: f.room } }, '保存しています', d => {
-    toast('保存しました');
-    S.moveForm = null; S.moveCat = f.category;
-    if (f.id) { S.moveItemId = f.id; go('moveItem'); } else go('move');
-  });
+  const est = f.est === '' ? null : Math.round(Number(f.est));
+  const payload = { item: { id: f.id, name: f.name.trim(), category: f.category, est: f.est, memo: f.memo.trim(), room: f.room } };
+  S.moveForm = null; S.moveCat = f.category;
+  if (f.id) {
+    const it = S.move.items.filter(x => x.id === f.id)[0];
+    if (it) Object.assign(it, { name: f.name.trim(), category: f.category, est, memo: f.memo.trim(), room: f.room });
+    mvRecalc(S.move);
+    mvSend('moveSave', payload, '「' + f.name.trim() + '」の修正');
+    S.moveItemId = f.id; go('moveItem');
+  } else {
+    const tmp = mvTmpId(), k = S.move.items.reduce((m, x) => Math.max(m, x.k || 0), 0) + 1;
+    S.move.items.push({ id: tmp, category: f.category, name: f.name.trim(), est, status: 'consider', chosen: '', memo: f.memo.trim(), by: S.me, room: f.room, cands: [], k });
+    mvRecalc(S.move);
+    // 保存できたら、仮の番号を本物に付け替える（ほかの保存が続いていても、すぐ開けるように）
+    mvSend('moveSave', payload, '「' + f.name.trim() + '」の追加', d => {
+      const it = S.move.items.filter(x => x.id === tmp)[0];
+      if (it && d.savedId) { it.id = d.savedId; cacheSet('move', S.move); if (mvPending) mvRedraw(); }
+    });
+    go('move');
+  }
+  toast('保存しました');
 }
 function delMoveItem() {
   const i = mvItem(); if (!i) return;
   const d = dialog('<div class="b s15">この品目を削除しますか？</div><div class="s12 sub" style="line-height:1.6">' + esc(i.name) + (i.cands.length ? '（候補 ' + i.cands.length + '件も一緒に消えます）' : '') + 'は、2人とも見えなくなります。</div>' +
     '<button class="btn sm" style="background:var(--red);color:#fff" id="yes">削除する</button><button class="btn sm ghost" id="no">やめる</button>');
   d.querySelector('#no').onclick = closeDialog;
-  d.querySelector('#yes').onclick = () => moveWrite('moveDelete', { id: i.id }, '削除しています', () => { toast('削除しました'); S.moveForm = null; go('move'); });
+  d.querySelector('#yes').onclick = () => {
+    closeDialog();
+    S.move.items = S.move.items.filter(x => x.id !== i.id); mvRecalc(S.move);
+    mvSend('moveDelete', { id: i.id }, '「' + i.name + '」の削除');
+    toast('削除しました'); S.moveForm = null; go('move');
+  };
 }
 
 /* 候補の追加・修正（リンクを貼ると商品名と店名が入る） */
@@ -1188,16 +1257,32 @@ function saveCand() {
   const url = String(f.url || '').trim();
   if (url && !isHttp(url)) { toast('リンクの形が正しくありません'); return; }
   if (!f.name.trim() && !url && !f.shop.trim()) { toast('リンクか商品名を入れてください'); return; }
-  moveWrite('candSave', { cand: { id: f.id, itemId: i.id, url, name: f.name, shop: f.shop, price: f.price, memo: f.memo } }, '保存しています', () => {
-    toast('保存しました'); S.candForm = null; go('moveItem');
-  });
+  const price = f.price === '' ? null : Math.round(Number(f.price));
+  const vals = { url, name: f.name.trim(), shop: f.shop.trim(), price, memo: f.memo.trim() };
+  const label = '「' + (vals.name || vals.shop || i.name) + '」の候補の' + (f.id ? '修正' : '追加');
+  if (f.id) {
+    const c = i.cands.filter(x => x.id === f.id)[0]; if (c) Object.assign(c, vals);
+    mvRecalc(S.move);
+    mvSend('candSave', { cand: { id: f.id, itemId: i.id, url, name: f.name, shop: f.shop, price: f.price, memo: f.memo } }, label);
+  } else {
+    i.cands.push(Object.assign({ id: mvTmpId(), by: S.me }, vals));
+    mvRecalc(S.move);
+    mvSend('candSave', { cand: { itemId: i.id, url, name: f.name, shop: f.shop, price: f.price, memo: f.memo } }, label);
+  }
+  toast('保存しました'); S.candForm = null; go('moveItem');
 }
 function delCand() {
   const f = S.candForm;
   const d = dialog('<div class="b s15">この候補を削除しますか？</div><div class="s12 sub">' + esc(f.name || f.shop || 'この候補') + 'は、2人とも見えなくなります。</div>' +
     '<button class="btn sm" style="background:var(--red);color:#fff" id="yes">削除する</button><button class="btn sm ghost" id="no">やめる</button>');
   d.querySelector('#no').onclick = closeDialog;
-  d.querySelector('#yes').onclick = () => moveWrite('candDelete', { id: f.id }, '削除しています', () => { toast('削除しました'); S.candForm = null; go('moveItem'); });
+  d.querySelector('#yes').onclick = () => {
+    closeDialog();
+    const i = mvItem();
+    if (i) { i.cands = i.cands.filter(x => x.id !== f.id); mvRecalc(S.move); }
+    mvSend('candDelete', { id: f.id }, '候補の削除');
+    toast('削除しました'); S.candForm = null; go('moveItem');
+  };
 }
 
 /* ---------- 新しい版の自動反映 ----------
@@ -1262,4 +1347,6 @@ setTimeout(checkVersion, 3000);
   if (action === 'manual') return openManual();
   if (action === 'camera') { renderHome(); return openCapture(); }
   renderHome();
+  // 引っ越しの一覧を裏で先に読んでおく（タブを押したときにすぐ最新に近い表示を出すため）
+  setTimeout(() => { if (moveTabOn() && !mvPending) api('move').then(d => { if (!mvPending) { S.move = d; cacheSet('move', d); } }).catch(() => {}); }, 1500);
 })();
