@@ -12,6 +12,9 @@ const S = {
 /* ---------- 小物 ---------- */
 function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
 function lsSet(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} }
+/** 前回の表示を覚えておき、開いた瞬間に出す（裏で最新に入れ替える） */
+function cacheGet(k) { try { return JSON.parse(lsGet('fb_c_' + k) || 'null'); } catch (e) { return null; } }
+function cacheSet(k, v) { lsSet('fb_c_' + k, JSON.stringify(v)); }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function yen(n) { n = Math.round(Number(n) || 0); return (n < 0 ? '-¥' : '¥') + Math.abs(n).toLocaleString('ja-JP'); }
 function pad(n) { return String(n).padStart(2, '0'); }
@@ -149,7 +152,10 @@ async function renderHome() {
   const d = S.summary;
   if (!d) { $app.innerHTML = '<div class="screen"><div class="center"><div class="spin"></div></div>' + tabs('home') + '</div>'; }
   else drawHome(d);
-  try { S.summary = await api('summary', { month: thisMonth() }); S.people = S.summary.people; if (S.screen === 'home') drawHome(S.summary); }
+  try {
+    S.summary = await api('summary', { month: thisMonth() }); S.people = S.summary.people; cacheSet('summary', S.summary);
+    if (S.screen === 'home') drawHome(S.summary);
+  }
   catch (e) { if (!S.token) return renderNotRegistered(); toast(errMsg(e)); }
 }
 function drawHome(d) {
@@ -224,6 +230,7 @@ function shrink(file) {
 /* ---------- 画面：振り分け（読み取り結果・修正） ---------- */
 function renderReceipt() {
   S.screen = 'receipt';
+  enterSub();
   const d = S.draft;
   const cats = (S.summary && S.summary.categories) || (S.settings && S.settings.categories) || ['その他'];
   let k = 0, m = 0, left = 0, sum = 0;
@@ -289,7 +296,7 @@ async function doSave(entry) {
   try {
     await api('save', { entry });
     closeDialog(); toast('保存しました');
-    S.draft = null; S.manual = null; S.summary = null; S.monthData = null;
+    S.draft = null; S.manual = null;
     go('home');
   } catch (e) {
     const dd = dialog('<div class="b s15">保存できませんでした</div><div class="s12 sub" style="line-height:1.6">' +
@@ -307,6 +314,7 @@ function openManual() {
 }
 function renderManual() {
   S.screen = 'manual';
+  enterSub();
   const f = S.manual;
   const cats = (S.summary && S.summary.categories) || ['食べ物', '飲み物', 'カフェ', '外食', '交通', '日用品', 'その他'];
   const amt = Math.round(Number(String(f.amount).replace(/[^\d]/g, '')) || 0);
@@ -343,9 +351,14 @@ function saveManual() {
 /* ---------- 画面：月の結果 ---------- */
 async function renderResult() {
   S.screen = 'result';
+  enterSub();
+  if (!S.monthData || S.monthData.month !== S.month) { const c = cacheGet('month_' + S.month); if (c) S.monthData = c; }
   if (!S.monthData || S.monthData.month !== S.month) $app.innerHTML = '<div class="screen"><div class="center"><div class="spin"></div></div>' + tabs('result') + '</div>';
   else drawResult(S.monthData);
-  try { const d = await api('month', { month: S.month }); S.monthData = d; S.people = d.people; if (S.screen === 'result') drawResult(d); }
+  try {
+    const d = await api('month', { month: S.month }); S.monthData = d; S.people = d.people; cacheSet('month_' + d.month, d);
+    if (S.screen === 'result') drawResult(d);
+  }
   catch (e) { if (!S.token) return renderNotRegistered(); toast(errMsg(e)); }
 }
 function drawResult(d) {
@@ -393,6 +406,7 @@ async function openDetail(id) {
 }
 function renderDetail() {
   S.screen = 'detail';
+  enterSub();
   const e = S.entry;
   const tag = w => '<span style="width:56px;text-align:center;font-size:11px;font-weight:700;color:#fff;background:' + (w === 'k' ? 'var(--k)' : w === 'm' ? 'var(--m)' : 'var(--b)') + ';border-radius:10px;padding:3px 0;flex-shrink:0">' + (w === 'b' ? '2人' : nm(w)) + '</span>';
   $app.innerHTML = '<div class="screen">' + bar('明細の詳細', S.backTo === 'result' ? 'result' : 'home') + '<div class="body">' +
@@ -415,7 +429,7 @@ function delEntry() {
   d.querySelector('#no').onclick = closeDialog;
   d.querySelector('#yes').onclick = async () => {
     loading('削除しています');
-    try { await api('delete', { id: S.entry.id }); closeDialog(); toast('削除しました'); S.summary = null; S.monthData = null; go(S.backTo === 'result' ? 'result' : 'home'); }
+    try { await api('delete', { id: S.entry.id }); closeDialog(); toast('削除しました'); go(S.backTo === 'result' ? 'result' : 'home'); }
     catch (e) { closeDialog(); toast(errMsg(e)); }
   };
 }
@@ -423,9 +437,10 @@ function delEntry() {
 /* ---------- 画面：設定 ---------- */
 async function renderSettings() {
   S.screen = 'settings';
+  enterSub();
   if (!S.settings) $app.innerHTML = '<div class="screen"><div class="center"><div class="spin"></div></div>' + tabs('settings') + '</div>';
   else drawSettings();
-  try { S.settings = await api('settings'); S.people = S.settings.people; if (S.screen === 'settings') drawSettings(); }
+  try { S.settings = await api('settings'); S.people = S.settings.people; cacheSet('settings', S.settings); if (S.screen === 'settings') drawSettings(); }
   catch (e) { if (!S.token) return renderNotRegistered(); toast(errMsg(e)); }
 }
 function drawSettings() {
@@ -454,7 +469,7 @@ function drawSettings() {
     '</div>' + tabs('settings') + '</div>';
   const saveB = async () => {
     const k = Number($app.querySelector('#bk').value.replace(/[^\d]/g, '')), m = Number($app.querySelector('#bm').value.replace(/[^\d]/g, ''));
-    try { st.budget = await api('budget', { k, m }); S.summary = null; toast('予算を変更しました（今月から）'); drawSettings(); } catch (e) { toast(errMsg(e)); }
+    try { st.budget = await api('budget', { k, m }); toast('予算を変更しました（今月から）'); drawSettings(); } catch (e) { toast(errMsg(e)); }
   };
   $app.querySelector('#bk').addEventListener('change', saveB);
   $app.querySelector('#bm').addEventListener('change', saveB);
@@ -515,9 +530,40 @@ function maybeA2HS() {
     '<button class="btn sm ghost" data-act="closeSheet">あとで</button>');
 }
 
+/* ---------- 戻るボタン ----------
+   ホーム以外の画面に入ったら履歴を1つだけ積む。戻るを押すとホームに戻る。
+   ホームで戻ると、いつもどおりアプリを閉じる。 */
+function inSub() { return !!(history.state && history.state.fbSub); }
+function enterSub() { if (!inSub()) history.pushState({ fbSub: 1 }, ''); }
+function hasUnsaved() {
+  if (S.screen === 'receipt' && S.draft && S.draft.items && S.draft.items.length) return true;
+  if (S.screen === 'manual' && S.manual && (S.manual.amount || S.manual.who || S.manual.category)) return true;
+  return false;
+}
+window.addEventListener('popstate', () => {
+  if (document.getElementById('dlg') || document.getElementById('sht')) {
+    // 開いている確認やシートを閉じるだけにする
+    closeDialog(); closeSheet();
+    if (S.screen !== 'home') enterSub();
+    return;
+  }
+  if (hasUnsaved()) {
+    enterSub();
+    const d = dialog('<div class="b s15">保存せずに戻りますか？</div><div class="s12 sub">入力した内容は消えます。</div>' +
+      '<button class="btn sm danger" id="leave">保存せずに戻る</button><button class="btn sm ghost" id="stay">入力を続ける</button>');
+    d.querySelector('#stay').onclick = closeDialog;
+    d.querySelector('#leave').onclick = () => { closeDialog(); S.draft = null; S.manual = null; go('home'); };
+    return;
+  }
+  S.draft = null; S.manual = null;
+  closeSheet(); renderHome(); window.scrollTo(0, 0);
+});
+
 /* ---------- 画面の切り替え ---------- */
 function go(screen) {
   closeSheet();
+  if (screen === 'home') { if (inSub()) { history.back(); return; } renderHome(); window.scrollTo(0, 0); return; }
+  enterSub();
   if (screen === 'home') renderHome();
   else if (screen === 'result') renderResult();
   else if (screen === 'settings') renderSettings();
@@ -585,8 +631,10 @@ document.addEventListener('click', ev => {
     }
   }
   if (!S.token) return renderNotRegistered();
+  S.summary = S.summary || (function () { const c = cacheGet('summary'); return c && c.month === thisMonth() ? c : null; })();
+  S.settings = S.settings || cacheGet('settings');
   if (!S.me) { try { const r = await api('me'); S.me = r.person; lsSet('fb_me', r.person); } catch (e) { return renderNotRegistered(); } }
-  api('settings').then(s => { S.settings = s; }).catch(() => {});
+  api('settings').then(s => { S.settings = s; cacheSet('settings', s); }).catch(() => {});
   if (draft) {
     try { const d = await api('draft', { id: draft }); S.draft = { store: d.store, date: d.date, total: d.total, items: d.items, payer: '' }; return renderReceipt(); }
     catch (e) { toast(errMsg(e)); }

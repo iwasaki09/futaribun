@@ -28,6 +28,7 @@ function doGet() {
 
 /** すべての操作は POST {api, token, ...} */
 function doPost(e) {
+  MEMO = {};
   let b = {};
   try { b = JSON.parse((e && e.postData && e.postData.contents) || '{}'); }
   catch (err) { return json_({ ok: false, error: 'bad_json' }); }
@@ -66,7 +67,16 @@ function json_(o) {
 
 /* ========== シート ========== */
 
+// 1回の呼び出しの中では、スプレッドシートを開くのも各シートを読むのも1回だけにする（速さのため）
+let MEMO = {};
+
 function ss_() {
+  if (MEMO.ss) return MEMO.ss;
+  MEMO.ss = openSs_();
+  return MEMO.ss;
+}
+
+function openSs_() {
   const props = PropertiesService.getScriptProperties();
   const id = props.getProperty('SHEET_ID');
   if (id) return SpreadsheetApp.openById(id);
@@ -77,6 +87,8 @@ function ss_() {
 }
 
 function sheet_(name) {
+  MEMO.sh = MEMO.sh || {};
+  if (MEMO.sh[name]) return MEMO.sh[name];
   const ss = ss_();
   let sh = ss.getSheetByName(name);
   if (!sh) {
@@ -89,18 +101,25 @@ function sheet_(name) {
     }
     if (name === 'budgets') sh.appendRow(['2000-01', String(DEFAULT_BUDGET), String(DEFAULT_BUDGET)]);
   }
+  MEMO.sh[name] = sh;
   return sh;
 }
 
 function rows_(name) {
+  MEMO.rows = MEMO.rows || {};
+  if (MEMO.rows[name]) return MEMO.rows[name];
   const values = sheet_(name).getDataRange().getValues();
   const head = values.shift();
-  return values.map((r, i) => {
+  MEMO.rows[name] = values.map((r, i) => {
     const o = { _row: i + 2 };
     head.forEach((h, j) => { o[h] = r[j]; });
     return o;
   });
+  return MEMO.rows[name];
 }
+
+/** 書き込んだシートは、次に読むときに読み直す */
+function dirty_(name) { if (MEMO.rows) delete MEMO.rows[name]; }
 
 /** 初回セットアップ：エディタから1回実行 */
 function setup() {
@@ -121,8 +140,12 @@ function makeFirstInvite() {
 
 function auth_(token) {
   if (!token) throw new Error('not_registered');
+  const cache = CacheService.getScriptCache();
+  const hit = cache.get('tok_' + token);
+  if (hit) return hit;
   const d = rows_('devices').find(r => r.token === token && String(r.revoked) !== 'true');
   if (!d) throw new Error('not_registered');
+  cache.put('tok_' + token, String(d.person), 21600);
   return String(d.person);
 }
 
@@ -155,10 +178,14 @@ function redeemInvite_(code, labelHint) {
     const sh = sheet_('devices');
     // 同じ人の同じ種類の古い端末は無効化（機種変更・再連携）
     rows_('devices').forEach(r => {
-      if (r.person === inv.person && String(r.label) === label && String(r.revoked) !== 'true') sh.getRange(r._row, 5).setValue('true');
+      if (r.person === inv.person && String(r.label) === label && String(r.revoked) !== 'true') {
+        sh.getRange(r._row, 5).setValue('true');
+        cache.remove('tok_' + r.token);
+      }
     });
     const token = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
     sh.appendRow([token, inv.person, now_(), label, 'false']);
+    dirty_('devices');
     return { token: token, person: inv.person, people: PEOPLE };
   } finally { lock.releaseLock(); }
 }
@@ -188,6 +215,7 @@ function saveBudget_(k, m) {
   const row = rows_('budgets').find(r => String(r.from_month) === month);
   if (row) sh.getRange(row._row, 2, 1, 2).setValues([[String(k), String(m)]]);
   else sh.appendRow([month, String(k), String(m)]);
+  dirty_('budgets');
   return getBudget_(month);
 }
 
@@ -198,6 +226,7 @@ function saveCategories_(names) {
   const sh = sheet_('categories');
   if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 2).clearContent();
   sh.getRange(2, 1, clean.length, 2).setValues(clean.map((c, i) => [String(i + 1), c]));
+  dirty_('categories');
   return clean;
 }
 
@@ -208,6 +237,7 @@ function setSetting_(key, value) {
   const sh = sheet_('settings');
   const r = rows_('settings').find(x => x.key === key);
   if (r) sh.getRange(r._row, 2).setValue(value); else sh.appendRow([key, value]);
+  dirty_('settings');
 }
 
 /* ========== 明細 ========== */
@@ -240,6 +270,7 @@ function saveEntry_(person, entry) {
     }
     items.forEach(r => { r[0] = id; });
     ish.getRange(ish.getLastRow() + 1, 1, items.length, 6).setValues(items);
+    dirty_('entries'); dirty_('items');
     return { id: id, total: total };
   } finally { lock.releaseLock(); }
 }
@@ -247,12 +278,14 @@ function saveEntry_(person, entry) {
 function deleteItems_(id) {
   const sh = sheet_('items');
   rows_('items').filter(r => r.entry_id === id).map(r => r._row).sort((a, b) => b - a).forEach(r => sh.deleteRow(r));
+  dirty_('items');
 }
 
 function deleteEntry_(id) {
   const row = rows_('entries').find(r => r.id === id);
   if (!row) throw new Error('not_found');
   sheet_('entries').getRange(row._row, 9, 1, 2).setValues([['true', now_()]]);
+  dirty_('entries');
   return true;
 }
 
@@ -431,3 +464,13 @@ function now_() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:
 function today_() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'); }
 function thisMonth_() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM'); }
 function fmtDate_(v) { return v instanceof Date ? Utilities.formatDate(v, TZ, 'yyyy-MM-dd') : String(v).slice(0, 10); }
+
+/** 速さの確認用（エディタから実行するとログに時間が出る） */
+function bench() {
+  MEMO = {};
+  const t0 = Date.now();
+  getSummary_();
+  const t1 = Date.now();
+  getMonth_();
+  Logger.log('summary=' + (t1 - t0) + 'ms month(2回目)=' + (Date.now() - t1) + 'ms');
+}
