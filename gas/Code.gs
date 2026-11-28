@@ -44,17 +44,17 @@ function route_(b) {
     case 'redeem': return redeemInvite_(b.code, b.label);
     case 'me': return { person: auth_(b.token), people: PEOPLE };
     case 'summary': auth_(b.token); return getSummary_(b.month);
-    case 'month': auth_(b.token); return getMonth_(b.month);
+    case 'month': auth_(b.token); return getMonthCached_(b.month);
     case 'entry': auth_(b.token); return getEntry_(b.id);
-    case 'save': return saveEntry_(auth_(b.token), b.entry);
-    case 'delete': auth_(b.token); return deleteEntry_(b.id);
+    case 'save': return bumped_(saveEntry_(auth_(b.token), b.entry));
+    case 'delete': auth_(b.token); return bumped_(deleteEntry_(b.id));
     case 'read': auth_(b.token); return readReceipt_(b.image, b.mime);
     case 'draft': auth_(b.token); return getDraft_(b.id);
     case 'putDraft': auth_(b.token); return putDraft_(b.draft);
     case 'settings': auth_(b.token); return getSettings_();
-    case 'budget': auth_(b.token); return saveBudget_(b.k, b.m);
-    case 'categories': auth_(b.token); return saveCategories_(b.names);
-    case 'payerTracking': auth_(b.token); return setPayerTracking_(b.on);
+    case 'budget': auth_(b.token); return bumped_(saveBudget_(b.k, b.m));
+    case 'categories': auth_(b.token); return bumped_(saveCategories_(b.names));
+    case 'payerTracking': auth_(b.token); return bumped_(setPayerTracking_(b.on));
     case 'invite': return createInvite_(auth_(b.token), b.person, b.label);
     case 'share': auth_(b.token); return getShareText_(b.month);
     default: throw new Error('unknown_api');
@@ -345,17 +345,33 @@ function getMonth_(month) {
     entries: list,
     settle: { any: anyPayer, amount: Math.abs(diff), from: diff > 0 ? 'm' : 'k', to: diff > 0 ? 'k' : 'm' },
     payerTracking: setting_('payer_tracking') === 'true',
+    catNames: getCategories_(),
     people: PEOPLE
   };
 }
 
-function getSummary_(month) {
+/* 集計結果は、データが変わるまで使い回す（書き込むたびに版を上げる） */
+function dataVer_() { return PropertiesService.getScriptProperties().getProperty('DATA_VER') || '0'; }
+function bumped_(result) { PropertiesService.getScriptProperties().setProperty('DATA_VER', String(Date.now())); return result; }
+function getMonthCached_(month) {
+  month = /^\d{4}-\d{2}$/.test(month || '') ? month : thisMonth_();
+  const cache = CacheService.getScriptCache();
+  const key = 'm_' + dataVer_() + '_' + month;
+  const hit = cache.get(key);
+  if (hit) return JSON.parse(hit);
   const d = getMonth_(month);
+  const txt = JSON.stringify(d);
+  if (txt.length < 90000) cache.put(key, txt, 21600);
+  return d;
+}
+
+function getSummary_(month) {
+  const d = getMonthCached_(month);
   const latest = d.entries[0];
   return {
     month: d.month, budget: d.budget, k: d.k, m: d.m, total: d.total, remaining: d.remaining,
     latest: latest ? { store: latest.store || latest.memo || latest.items[0].name, total: latest.total, date: latest.date } : null,
-    recent: d.entries.slice(0, 3), categories: getCategories_(), people: PEOPLE
+    recent: d.entries.slice(0, 3), categories: d.catNames || getCategories_(), people: PEOPLE
   };
 }
 
@@ -471,6 +487,7 @@ function bench() {
   const t0 = Date.now();
   getSummary_();
   const t1 = Date.now();
-  getMonth_();
-  Logger.log('summary=' + (t1 - t0) + 'ms month(2回目)=' + (Date.now() - t1) + 'ms');
+  MEMO = {};
+  getSummary_();
+  Logger.log('summary(1回目)=' + (t1 - t0) + 'ms summary(使い回し)=' + (Date.now() - t1) + 'ms');
 }
