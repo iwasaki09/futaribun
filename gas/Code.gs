@@ -17,6 +17,7 @@ const SHEETS = {
   budgets: ['from_month', 'k', 'm'],
   categories: ['order', 'name'],
   devices: ['token', 'person', 'created_at', 'label', 'revoked'],
+  topups: ['id', 'created_at', 'month', 'person', 'amount', 'by', 'deleted'],
   settings: ['key', 'value']
 };
 
@@ -57,6 +58,8 @@ function route_(b) {
     case 'payerTracking': auth_(b.token); return bumped_(setPayerTracking_(b.on));
     case 'invite': return createInvite_(auth_(b.token), b.person, b.label);
     case 'share': auth_(b.token); return getShareText_(b.month);
+    case 'topup': return bumped_(addTopup_(auth_(b.token), b.person, b.amount, b.month));
+    case 'topupDelete': auth_(b.token); return bumped_(deleteTopup_(b.id));
     default: throw new Error('unknown_api');
   }
 }
@@ -320,6 +323,81 @@ function split_(items) {
   return { k: k, m: m };
 }
 
+/* ========== 前借り・追加の入金 ========== */
+
+/** 交際費を追加で入れる（その月の予算に足す） */
+function addTopup_(by, person, amount, month) {
+  if (!PEOPLE[person]) throw new Error('bad_person');
+  amount = Math.round(Number(amount) || 0);
+  if (amount <= 0) throw new Error('bad_amount');
+  month = /^\d{4}-\d{2}$/.test(month || '') ? month : thisMonth_();
+  const id = Utilities.getUuid();
+  sheet_('topups').appendRow([id, now_(), month, person, String(amount), by, 'false']);
+  dirty_('topups');
+  return { id: id };
+}
+
+function deleteTopup_(id) {
+  const r = rows_('topups').find(x => x.id === id);
+  if (!r) throw new Error('not_found');
+  sheet_('topups').getRange(r._row, 7).setValue('true');
+  dirty_('topups');
+  return true;
+}
+
+function nextMonth_(m) { const p = m.split('-').map(Number); const d = new Date(p[0], p[1], 1); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2); }
+
+/** 月ごとの2人の使用額（全期間をまとめて1回で数える） */
+function usageByMonth_() {
+  if (MEMO.usage) return MEMO.usage;
+  const byId = {};
+  rows_('items').forEach(r => { (byId[r.entry_id] = byId[r.entry_id] || []).push({ amount: Number(r.amount), who: String(r.who) }); });
+  const u = {};
+  rows_('entries').forEach(e => {
+    if (String(e.deleted) === 'true') return;
+    const mo = fmtDate_(e.date).slice(0, 7);
+    const sp = split_(byId[e.id] || []);
+    u[mo] = u[mo] || { k: 0, m: 0 };
+    u[mo].k += sp.k; u[mo].m += sp.m;
+  });
+  MEMO.usage = u;
+  return u;
+}
+
+/**
+ * 前借りの計算（人ごと）。
+ * その月の予算 ＝ 決めた額 − 前の月から持ち越した前借り ＋ 追加で入れた額
+ * 予算を超えた分だけ、次の月へ前借りとして持ち越す（余った分は持ち越さない）
+ */
+function chain_(target) {
+  const usage = usageByMonth_();
+  const tops = {};
+  rows_('topups').forEach(t => {
+    if (String(t.deleted) === 'true') return;
+    const mo = String(t.month);
+    tops[mo] = tops[mo] || { k: 0, m: 0, list: [] };
+    tops[mo][t.person] += Number(t.amount);
+    tops[mo].list.push({ id: t.id, person: String(t.person), amount: Number(t.amount), by: String(t.by), createdAt: String(t.created_at) });
+  });
+  const months = Object.keys(usage).concat(Object.keys(tops)).filter(x => x <= target).sort();
+  let mo = months.length ? months[0] : target;
+  let carry = { k: 0, m: 0 }, prev = '';
+  let out = null;
+  for (let guard = 0; guard < 240; guard++) {
+    const base = getBudget_(mo);
+    const t = tops[mo] || { k: 0, m: 0, list: [] };
+    const eff = { k: base.k - carry.k + t.k, m: base.m - carry.m + t.m };
+    const used = usage[mo] || { k: 0, m: 0 };
+    const nextCarry = { k: Math.max(0, used.k - eff.k), m: Math.max(0, used.m - eff.m) };
+    if (mo === target) {
+      out = { base: base, carryIn: carry, carryFrom: prev, topup: { k: t.k, m: t.m }, topups: t.list, eff: eff, carryOut: nextCarry, nextMonth: nextMonth_(mo) };
+      break;
+    }
+    carry = nextCarry; prev = mo; mo = nextMonth_(mo);
+  }
+  return out;
+}
+
 /* ========== 集計 ========== */
 
 function getMonth_(month) {
@@ -329,7 +407,18 @@ function getMonth_(month) {
   rows_('items').forEach(r => { if (byId[r.entry_id]) byId[r.entry_id].push(r); });
   const list = entries.map(e => toEntry_(e, byId[e.id]))
     .sort((a, b) => (a.date + a.createdAt) < (b.date + b.createdAt) ? 1 : -1);
-  const budget = getBudget_(month);
+  const ch = chain_(month);
+  const budget = ch.eff;
+  // 明細の印：古い順に足していき、予算を超えた明細に「ここから前借り」、それ以降に「前借り」（人ごと）
+  const run = { k: 0, m: 0 };
+  list.slice().reverse().forEach(e => {
+    e.marks = {};
+    ['k', 'm'].forEach(p => {
+      const before = run[p];
+      run[p] += e[p];
+      if (e[p] > 0 && run[p] > budget[p]) e.marks[p] = before <= budget[p] ? 'start' : 'borrow';
+    });
+  });
   let k = 0, m = 0, total = 0, paidK = 0, usedKpaid = 0, anyPayer = false;
   const cats = {};
   list.forEach(e => {
@@ -344,6 +433,8 @@ function getMonth_(month) {
   const diff = paidK - usedKpaid; // こうへいが立て替えた分（プラス＝まあり→こうへい）
   return {
     month: month, budget: budget, k: k, m: m, total: total, remaining: budget.k + budget.m - total,
+    base: ch.base, carryIn: ch.carryIn, carryFrom: ch.carryFrom, topup: ch.topup, topups: ch.topups,
+    carryOut: ch.carryOut, nextMonth: ch.nextMonth,
     categories: Object.keys(cats).map(c => ({ name: c, amount: cats[c] })).sort((a, b) => b.amount - a.amount),
     entries: list,
     settle: { any: anyPayer, amount: Math.abs(diff), from: diff > 0 ? 'm' : 'k', to: diff > 0 ? 'k' : 'm' },
@@ -373,6 +464,7 @@ function getSummary_(month) {
   const latest = d.entries[0];
   return {
     month: d.month, budget: d.budget, k: d.k, m: d.m, total: d.total, remaining: d.remaining,
+    base: d.base, carryIn: d.carryIn, carryFrom: d.carryFrom, topup: d.topup,
     latest: latest ? { store: latest.store || latest.memo || latest.items[0].name, total: latest.total, date: latest.date } : null,
     recent: d.entries.slice(0, 3), categories: d.catNames || getCategories_(), people: PEOPLE
   };

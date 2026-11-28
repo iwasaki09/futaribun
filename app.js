@@ -107,7 +107,13 @@ function tabs(on) {
 function bar(title, back) {
   return '<div class="bar"><button class="icon-btn" aria-label="戻る" data-go="' + (back || 'home') + '">' + ICON.back + '</button><h1>' + esc(title) + '</h1></div>';
 }
-function personCard(p, used, budget) {
+function budgetNote(d, p) {
+  const parts = [];
+  if (d.carryIn && d.carryIn[p] > 0) parts.push('前借り −' + yen(d.carryIn[p]));
+  if (d.topup && d.topup[p] > 0) parts.push('追加 +' + yen(d.topup[p]));
+  return parts.join('・');
+}
+function personCard(p, used, budget, note) {
   const over = used > budget;
   const color = p === 'k' ? 'var(--k)' : 'var(--m)';
   return '<div class="card" style="padding:14px;display:flex;flex-direction:column;gap:6px;' + (over ? 'border:1.5px solid var(--red)' : '') + '">' +
@@ -115,7 +121,8 @@ function personCard(p, used, budget) {
     '<span style="font-size:22px;font-weight:700" class="' + (over ? 'tred' : '') + '">' + yen(used) + '</span>' +
     '<div class="pbar" style="' + (over ? 'background:#F3D2CE' : '') + '"><div style="width:' + pct(used, budget) + '%;background:' + (over ? 'var(--red)' : color) + '"></div></div>' +
     (over ? '<span class="s12 b tred">' + yen(used - budget) + ' オーバー</span>'
-      : '<span class="s11 sub">' + yen(budget) + 'まで あと' + yen(budget - used) + '</span>') + '</div>';
+      : '<span class="s11 sub">' + yen(budget) + 'まで あと' + yen(budget - used) + '</span>') +
+    (note ? '<span class="s11 sub">（' + esc(note) + '）</span>' : '') + '</div>';
 }
 function splitLabel(e) {
   if (e.items.length === 1) {
@@ -125,6 +132,17 @@ function splitLabel(e) {
   }
   return '<span class="s11"><span class="tk">こ ' + yen(e.k) + '</span>・<span class="tm">ま ' + yen(e.m) + '</span></span>';
 }
+function carryLine(d) {
+  if (!d.carryIn) return '';
+  return ['k', 'm'].filter(p => d.carryIn[p] > 0).map(p =>
+    '<span class="s12" style="color:#F0A060">' + monthLabel(d.carryFrom).replace(/^\d+年/, '') + 'の前借り分 −' + yen(d.carryIn[p]) + '（' + nm(p) + '）</span>').join('');
+}
+function markTags(e) {
+  if (!e.marks) return '';
+  return ['k', 'm'].filter(p => e.marks[p]).map(p => e.marks[p] === 'start'
+    ? '<span style="font-size:10px;font-weight:700;color:#fff;background:var(--red);border-radius:8px;padding:1px 7px;white-space:nowrap">' + nm(p) + '：ここから前借り</span>'
+    : '<span style="font-size:10px;font-weight:700;color:var(--red);border:1px solid var(--red);border-radius:8px;padding:0 6px;white-space:nowrap">' + nm(p) + '：前借り</span>').join(' ');
+}
 function entryTitle(e) { return e.store || e.memo || (e.items[0] && e.items[0].name) || '明細'; }
 function entrySubtitle(e) {
   const kind = e.items.length > 1 ? e.items.length + '品目' : (e.items[0] ? e.items[0].category : '');
@@ -133,7 +151,7 @@ function entrySubtitle(e) {
 function entryRow(e) {
   return '<button class="li" data-entry="' + esc(e.id) + '"><div style="flex:1;display:flex;flex-direction:column;gap:2px;min-width:0">' +
     '<span style="font-size:14px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(entryTitle(e)) + '</span>' +
-    '<span class="s11 sub">' + esc(entrySubtitle(e)) + '</span></div>' +
+    '<span class="s11 sub">' + esc(entrySubtitle(e)) + '</span>' + (e.marks && (e.marks.k || e.marks.m) ? '<span style="display:flex;gap:4px;flex-wrap:wrap;margin-top:3px">' + markTags(e) + '</span>' : '') + '</div>' +
     '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:2px"><span class="b">' + yen(e.total) + '</span>' + splitLabel(e) + '</div></button>';
 }
 
@@ -167,8 +185,8 @@ function drawHome(d) {
     '<div class="hero"><span class="s12 sub">今月の予算の残り（毎月1日にリセット）</span>' +
     '<div class="row" style="align-items:baseline;gap:6px"><span style="font-size:34px;font-weight:700;' + (rem < 0 ? 'color:#FF8A80' : '') + '">' + yen(rem) + '</span><span class="s13 sub">/ ' + yen(budget) + '</span></div>' +
     '<div class="meter"><div style="width:' + pct(d.k, Math.max(budget, d.total)) + '%;background:#5B93F0"></div><div style="width:' + pct(d.m, Math.max(budget, d.total)) + '%;background:#F0A060"></div></div>' +
-    '<span class="s12 sub">使った額 ' + yen(d.total) + '（あと' + daysLeft() + '日）</span></div>' +
-    '<div class="grid2">' + personCard('k', d.k, d.budget.k) + personCard('m', d.m, d.budget.m) + '</div>' +
+    '<span class="s12 sub">使った額 ' + yen(d.total) + '（あと' + daysLeft() + '日）</span>' + carryLine(d) + '</div>' +
+    '<div class="grid2">' + personCard('k', d.k, d.budget.k, budgetNote(d, 'k')) + personCard('m', d.m, d.budget.m, budgetNote(d, 'm')) + '</div>' +
     '<div class="grid2"><button class="big-btn primary" data-act="capture">' + ICON.cam('#FFFFFF') + '撮影する</button>' +
     '<button class="big-btn outline" data-act="manual">' + ICON.pen('#1F2328') + '手入力</button></div>' +
     '<div class="between"><h2 class="h2" style="font-size:15px">最近の明細 <span class="s11 sub" style="font-weight:400">押すと詳細・修正</span></h2><button data-go="result" style="border:none;background:none;color:var(--k);font-size:13px">すべて見る</button></div>' +
@@ -373,14 +391,24 @@ function drawResult(d) {
   });
   const personLine = p => {
     const used = d[p], b = d.budget[p], over = used > b;
-    return '<div class="between"><span class="row" style="gap:6px"><span class="dot ' + p + '"></span>' + nm(p) + '</span><span><b class="' + (over ? 'tred' : '') + '">' + yen(used) + '</b> <span class="s12 ' + (over ? 'tred b' : 'sub') + '">（' + (over ? yen(used - b) + 'オーバー' : '残り' + yen(b - used)) + '）</span></span></div>';
+    const note = budgetNote(d, p);
+    return '<div class="between"><span class="row" style="gap:6px"><span class="dot ' + p + '"></span>' + nm(p) + '</span><span><b class="' + (over ? 'tred' : '') + '">' + yen(used) + '</b> <span class="s12 ' + (over ? 'tred b' : 'sub') + '">（' + (over ? yen(used - b) + 'オーバー' : '残り' + yen(b - used)) + '）</span></span></div>' +
+      (note ? '<div class="s11 sub" style="text-align:right;margin-top:-6px">' + nm(p) + 'の予算 ' + yen(b) + '（' + esc(note) + '）</div>' : '');
   };
+  const overP = ['k', 'm'].filter(p => d[p] > d.budget[p]);
+  const nextLabel = d.nextMonth ? Number(d.nextMonth.split('-')[1]) + '月' : '来月';
+  const borrowCard = (overP.length || (d.carryIn && (d.carryIn.k || d.carryIn.m)) || (d.topups && d.topups.length)) ?
+    '<div class="card pad col" style="gap:8px">' +
+    carryLine(d).replace(/#F0A060/g, 'var(--mText)') +
+    (overP.length ? '<div class="warn">' + overP.map(p => nm(p) + 'の' + yen(d[p] - d.budget[p])).join('、') + 'は、このままなら' + nextLabel + 'の予算から自動で差し引かれます（前借り）。</div>' : '') +
+    (d.topups || []).map(t => '<div class="between s12"><span>追加 +' + yen(t.amount) + '（' + nm(t.person) + '）</span><button data-undo-topup="' + esc(t.id) + '" style="border:none;background:none;color:var(--sub);font-size:12px;height:32px">取り消す</button></div>').join('') +
+    '<button class="btn sm" style="background:#fff;border:1px solid var(--k);color:var(--k)" data-act="topup">交際費を追加で入れる</button></div>' : '';
   $app.innerHTML = '<div class="screen"><div class="body">' +
     '<div class="between"><button class="icon-btn" style="background:#fff" aria-label="前の月" data-month="-1">' + ICON.prev + '</button><h1 style="margin:0;font-size:18px">' + monthLabel(d.month) + '</h1>' +
     '<button class="icon-btn" style="background:#fff;' + (d.month >= thisMonth() ? 'opacity:.3' : '') + '" aria-label="次の月" data-month="1" ' + (d.month >= thisMonth() ? 'disabled' : '') + '>' + ICON.next + '</button></div>' +
     '<div class="card pad col" style="gap:10px"><div class="between s13"><span><span class="sub">合計</span>　<b>' + yen(d.total) + ' / ' + yen(budget) + '</b></span>' +
     '<button aria-label="この月の結果を共有" data-act="share" style="height:32px;padding:0 10px;border:1px solid var(--border);border-radius:16px;background:#fff;font-size:12px;display:flex;align-items:center;gap:4px">' + ICON.share + '共有</button></div>' +
-    personLine('k') + personLine('m') + '</div>' +
+    personLine('k') + personLine('m') + '</div>' + borrowCard +
     (d.categories.length ? '<h2 class="h2">カテゴリ別</h2><div class="card pad col" style="gap:9px">' +
       d.categories.map(c => '<div class="catbar"><span>' + esc(c.name) + '</span><div class="t"><div style="width:' + pct(Math.abs(c.amount), max) + '%"></div></div><span style="text-align:right">' + yen(c.amount) + '</span></div>').join('') + '</div>' : '') +
     (d.payerTracking ? '<div class="card pad col"><span class="s13 b">精算</span><span class="s13">' +
@@ -396,6 +424,45 @@ async function share() {
     if (navigator.share) await navigator.share({ text: t });
     else { await navigator.clipboard.writeText(t); toast('コピーしました。LINEなどに貼り付けてください'); }
   } catch (e) { if (e && e.name !== 'AbortError') toast(errMsg(e)); }
+}
+
+/* ---------- 交際費を追加で入れる ---------- */
+function openTopup() {
+  const d = S.monthData; if (!d) return;
+  const overOf = p => Math.max(0, d[p] - d.budget[p]);
+  let person = overOf('k') > 0 ? 'k' : overOf('m') > 0 ? 'm' : (d.carryIn && d.carryIn.m > 0 && !(d.carryIn.k > 0) ? 'm' : S.me || 'k');
+  let month = d.month;
+  const suggest = () => overOf(person) || (d.carryIn ? d.carryIn[person] : 0) || '';
+  const mLabel = m => Number(m.split('-')[1]) + '月';
+  const draw = () => {
+    const dd = dialog('<div class="b s15">交際費を追加で入れる</div>' +
+      '<span class="s12 sub">誰が入れる？</span><div class="seg" style="grid-template-columns:repeat(2,minmax(0,1fr))">' +
+      ['k', 'm'].map(p => '<button data-tp="' + p + '" class="' + (person === p ? 'on-' + p : '') + '">' + nm(p) + '</button>').join('') + '</div>' +
+      '<span class="s12 sub">金額</span><input id="tpAmt" inputmode="numeric" value="' + suggest() + '" style="height:48px;border:1px solid var(--border);border-radius:12px;padding:0 14px;font-size:20px;font-weight:700">' +
+      '<span class="s12 sub">どの月の分に入れる？</span><div class="seg" style="grid-template-columns:repeat(2,minmax(0,1fr))">' +
+      [[d.month, mLabel(d.month) + (overOf(person) > 0 ? '（前借りしない）' : '')], [d.nextMonth, mLabel(d.nextMonth) + '（来月分）']].map(o =>
+        '<button data-tm="' + o[0] + '" class="' + (month === o[0] ? 'on' : '') + '" style="font-size:12px">' + o[1] + '</button>').join('') + '</div>' +
+      '<button class="btn sm primary" id="tpOk">追加する</button><button class="btn sm ghost" id="tpNo">やめる</button>');
+    dd.querySelectorAll('[data-tp]').forEach(b => b.onclick = () => { person = b.dataset.tp; draw(); });
+    dd.querySelectorAll('[data-tm]').forEach(b => b.onclick = () => { month = b.dataset.tm; draw(); });
+    dd.querySelector('#tpNo').onclick = closeDialog;
+    dd.querySelector('#tpOk').onclick = async () => {
+      const amount = Number(dd.querySelector('#tpAmt').value.replace(/[^\d]/g, ''));
+      if (!amount) return;
+      loading('追加しています');
+      try { await api('topup', { person, amount, month }); closeDialog(); toast(nm(person) + 'が' + yen(amount) + '追加しました'); renderResult(); }
+      catch (e) { closeDialog(); toast(errMsg(e)); }
+    };
+  };
+  draw();
+}
+async function undoTopup(id) {
+  const dd = dialog('<div class="b s15">この追加を取り消しますか？</div><button class="btn sm danger" id="y">取り消す</button><button class="btn sm ghost" id="n">やめる</button>');
+  dd.querySelector('#n').onclick = closeDialog;
+  dd.querySelector('#y').onclick = async () => {
+    loading('取り消しています');
+    try { await api('topupDelete', { id }); closeDialog(); toast('取り消しました'); renderResult(); } catch (e) { closeDialog(); toast(errMsg(e)); }
+  };
 }
 
 /* ---------- 画面：明細の詳細 ---------- */
@@ -597,6 +664,7 @@ document.addEventListener('click', ev => {
   }
   if (ds.cedit) return editCat(Number(ds.cedit));
   if (ds.invite) return invite(ds.invite);
+  if (ds.undoTopup) return undoTopup(ds.undoTopup);
   switch (ds.act) {
     case 'capture': return openCapture();
     case 'manual': S.manual = null; return openManual();
@@ -614,6 +682,7 @@ document.addEventListener('click', ev => {
     case 'payer': return api('payerTracking', { on: !S.settings.payerTracking }).then(v => { S.settings.payerTracking = v; drawSettings(); }).catch(e => toast(errMsg(e)));
     case 'addCat': return editCat(-1);
     case 'fliphome': return linkFliphome();
+    case 'topup': return openTopup();
   }
 });
 
