@@ -744,13 +744,36 @@ document.addEventListener('click', ev => {
   }
 });
 
+/* ---------- 新しい版の自動反映 ----------
+   アプリを開いたとき・画面に戻ってきたときに新しい版が出ていないか確かめ、
+   出ていれば（入力の途中でなければ）自動で読み込み直す。 */
+const APP_VER = ((document.querySelector('script[src*="app.js"]') || {}).src || '').replace(/^.*v=/, '');
+let verChecked = 0;
+async function checkVersion() {
+  if (!APP_VER || Date.now() - verChecked < 60000) return;
+  verChecked = Date.now();
+  try {
+    const h = await fetch('index.html?t=' + Date.now(), { cache: 'no-store' }).then(r => r.text());
+    const m = h.match(/app\.js\?v=(\d+)/);
+    if (!m || m[1] === APP_VER) return;
+    if (hasUnsaved() || document.getElementById('dlg') || document.getElementById('sht')) { verChecked = 0; return; }
+    let tried = '';
+    try { tried = sessionStorage.getItem('fb_upd') || ''; } catch (e) {}
+    if (tried === m[1]) return; // 同じ版で読み込み直しを繰り返さない
+    try { sessionStorage.setItem('fb_upd', m[1]); } catch (e) {}
+    location.replace(location.pathname + '?u=' + m[1]);
+  } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(); });
+setTimeout(checkVersion, 3000);
+
 /* ---------- 起動 ---------- */
 (async function start() {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   const q = new URLSearchParams(location.search);
   const inv = q.get('invite'), draft = q.get('draft'), action = q.get('action');
   // アドレスに余計なもの（招待コードや、以前の版が入れた登録情報）を残さない
-  if (inv || draft || action || location.hash) history.replaceState(null, '', location.pathname);
+  if (inv || draft || action || q.get('u') || location.hash) history.replaceState(null, '', location.pathname);
   if (inv && /\bLine\//i.test(navigator.userAgent)) {
     // LINEの中のブラウザでは登録しない（招待リンクを使わずに残しておく）
     $app.innerHTML = '<div class="screen"><div class="center">' + appIcon(96) +
