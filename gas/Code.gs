@@ -875,10 +875,15 @@ function shopFromUrl_(url) {
   return host;
 }
 
+// Googleのサーバからの読み込みに応答しない（止まったままになる）お店は取りに行かない
+const NO_FETCH = ['nitori-net.jp', 'nitori.co.jp'];
+
 function linkInfo_(url) {
   url = safeUrl_(url);
   if (!url) throw new Error('bad_url');
   const shop = shopFromUrl_(url);
+  const host = (String(url).match(/^https?:\/\/([^\/?#:]+)/i) || [])[1].toLowerCase();
+  if (NO_FETCH.some(d => host === d || host.slice(-(d.length + 1)) === '.' + d)) return { name: '', shop: shop, skipped: true };
   let name = '';
   try {
     const res = UrlFetchApp.fetch(url, {
