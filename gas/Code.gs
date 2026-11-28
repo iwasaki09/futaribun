@@ -204,7 +204,10 @@ function getCategories_() {
 }
 
 function getSettings_() {
-  return { budget: getBudget_(thisMonth_()), categories: getCategories_(), payerTracking: setting_('payer_tracking') === 'true', people: PEOPLE };
+  // スマホを登録済みの人（招待ボタンを出すかどうかに使う）
+  const registered = {};
+  rows_('devices').forEach(r => { if (String(r.label) === 'phone' && String(r.revoked) !== 'true') registered[r.person] = true; });
+  return { budget: getBudget_(thisMonth_()), categories: getCategories_(), payerTracking: setting_('payer_tracking') === 'true', people: PEOPLE, registered: registered };
 }
 
 /** 今月から反映（過去の月はそのまま） */
