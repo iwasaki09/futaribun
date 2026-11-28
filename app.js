@@ -610,7 +610,37 @@ function moveSettings(st) {
   return '<h2 class="s12 sub" style="margin:8px 0 0;font-weight:500">引っ越し</h2><div class="card">' +
     '<div class="field"><label for="mvb">家具家電の予算</label><input id="mvb" inputmode="numeric" value="' + mv.budget + '"></div>' +
     '<div class="field"><div class="col" style="gap:2px"><span>引っ越しタブを出す</span><span class="s11 sub">引っ越しが終わったら隠せます。データは消えません</span></div>' +
-    '<button class="switch ' + (mv.tab ? 'on' : '') + '" role="switch" aria-checked="' + mv.tab + '" aria-label="引っ越しタブを出す" data-act="moveTab"><span></span></button></div></div>';
+    '<button class="switch ' + (mv.tab ? 'on' : '') + '" role="switch" aria-checked="' + mv.tab + '" aria-label="引っ越しタブを出す" data-act="moveTab"><span></span></button></div></div>' +
+    '<div class="between" style="margin-top:8px"><h2 class="s12 sub" style="margin:0;font-weight:500">引っ越しの部屋</h2><button data-act="addRoom" style="height:32px;padding:0 12px;border:1px solid var(--k);border-radius:16px;background:#fff;color:var(--k);font-size:12px">＋ 追加</button></div>' +
+    '<div class="card">' + mvRooms().map((c, i) => '<div class="field" style="padding:6px 8px 6px 16px"><span style="flex:1">' + esc(c) + '</span>' +
+      '<button class="icon-btn" style="width:36px;height:36px" aria-label="上へ" data-mrup="' + i + '">' + ICON.up + '</button>' +
+      '<button class="icon-btn" style="width:36px;height:36px" aria-label="下へ" data-mrdown="' + i + '">' + ICON.down + '</button>' +
+      '<button style="border:none;background:none;color:var(--sub);font-size:12px;height:36px" data-mredit="' + i + '">編集</button></div>').join('') + '</div>' +
+    '<span class="s11 sub" style="padding:0 4px">部屋を消すと、その部屋の品目は「未定」に出ます。</span>';
+}
+async function saveRooms(list, renames) {
+  try {
+    const d = await api('moveRooms', { names: list, renames: renames || {} });
+    S.move = d; cacheSet('move', d);
+    S.settings.move = Object.assign(moveSet(S.settings), { rooms: d.rooms }); cacheSet('settings', S.settings);
+    drawSettings();
+  } catch (e) { toast(errMsg(e)); }
+}
+function editRoom(i) {
+  const rooms = mvRooms().slice();
+  const isNew = i < 0;
+  const d = dialog('<div class="b s15">' + (isNew ? '部屋を追加' : '部屋を編集') + '</div>' +
+    '<input id="rname" maxlength="12" value="' + esc(isNew ? '' : rooms[i]) + '" placeholder="例：ベランダ" style="height:44px;border:1px solid var(--border);border-radius:12px;padding:0 12px;font-size:15px">' +
+    '<button class="btn sm primary" id="ok">保存</button>' + (isNew ? '' : '<button class="btn sm danger" id="rm">この部屋を消す</button>') + '<button class="btn sm ghost" id="no">やめる</button>');
+  d.querySelector('#no').onclick = closeDialog;
+  d.querySelector('#ok').onclick = () => {
+    const v = d.querySelector('#rname').value.trim(); if (!v || v === MV_NOROOM) return;
+    const ren = {};
+    if (isNew) rooms.push(v); else { ren[rooms[i]] = v; rooms[i] = v; }
+    closeDialog(); saveRooms(rooms, ren);
+  };
+  if (!isNew) d.querySelector('#rm').onclick = () => { if (rooms.length < 2) return; rooms.splice(i, 1); closeDialog(); saveRooms(rooms, {}); };
+  setTimeout(() => d.querySelector('#rname').focus(), 50);
 }
 async function saveCats(list) {
   try { S.settings.categories = await api('categories', { names: list }); if (S.summary) S.summary.categories = S.settings.categories; drawSettings(); }
@@ -734,7 +764,7 @@ function go(screen) {
 }
 
 document.addEventListener('click', ev => {
-  const t = ev.target.closest('button,[data-go]');
+  const t = ev.target.closest('button,[data-go],[data-mvitem]');
   if (!t) return;
   const ds = t.dataset;
   if (ds.go) {
@@ -766,6 +796,18 @@ document.addEventListener('click', ev => {
   if (ds.undoTopup) return undoTopup(ds.undoTopup);
   if (ds.mvcat) { S.moveCat = ds.mvcat; return drawMove(); }
   if (ds.mvitem) { S.moveItemId = ds.mvitem; return go('moveItem'); }
+  if (ds.mvcheck) {
+    const it = S.move.items.filter(x => x.id === ds.mvcheck)[0]; if (!it) return;
+    const to = it.status === 'bought' ? 'consider' : 'bought';
+    return moveWrite('moveStatus', { id: it.id, status: to }, '保存しています', () => { toast(to === 'bought' ? '「' + it.name + '」を購入済みにしました' : '「' + it.name + '」を検討中に戻しました'); drawMove(); });
+  }
+  if (ds.mvaddroom) return openMoveEdit(null, ds.mvaddroom);
+  if (ds.mvfroom) { S.moveForm.room = ds.mvfroom === MV_NOROOM ? '' : ds.mvfroom; S.moveForm.dirty = true; return renderMoveEdit(); }
+  if (ds.mrup || ds.mrdown) {
+    const i = Number(ds.mrup || ds.mrdown), j = ds.mrup ? i - 1 : i + 1, c = mvRooms().slice();
+    if (j < 0 || j >= c.length) return; const tmp = c[i]; c[i] = c[j]; c[j] = tmp; return saveRooms(c, {});
+  }
+  if (ds.mredit) return editRoom(Number(ds.mredit));
   if (ds.mvfcat) { S.moveForm.category = ds.mvfcat; S.moveForm.dirty = true; return renderMoveEdit(); }
   if (ds.mvstatus) { const it = mvItem(); if (!it || it.status === ds.mvstatus) return; return moveWrite('moveStatus', { id: it.id, status: ds.mvstatus }, '保存しています', () => { toast('「' + MV_STATUS[ds.mvstatus] + '」にしました'); renderMoveItem(); }); }
   if (ds.mvpick) { const it = mvItem(); if (!it) return; const off = it.chosen === ds.mvpick; return moveWrite('candPick', { itemId: it.id, candId: off ? '' : ds.mvpick }, '保存しています', () => { toast(off ? '選ぶのをやめました' : 'この候補に決めました'); renderMoveItem(); window.scrollTo(0, 0); }); }
@@ -790,6 +832,7 @@ document.addEventListener('click', ev => {
     case 'topup': return openTopup();
     case 'shortcode': return showShortCode();
     case 'moveAdd': return openMoveEdit(null);
+    case 'addRoom': return editRoom(-1);
     case 'moveEdit': return openMoveEdit(mvItem());
     case 'moveSave': return saveMoveItem();
     case 'moveDel': return delMoveItem();
@@ -805,31 +848,31 @@ document.addEventListener('click', ev => {
 
 /* ---------- 画面：引っ越し ----------
    買う物（品目）と候補（店・商品名・金額・リンク）を2人で登録して、合計を見る。
-   交際費の数字とは別（データも計算も混ぜない）。 */
-const MV_STATUS = { consider: '検討中', decided: '決定', bought: '購入済み' };
+   交際費の数字とは別（データも計算も混ぜない）。部屋ごとに分け、長押しで並べ替える。 */
+const MV_STATUS = { consider: '検討中', bought: '購入済み' };
+const MV_NOROOM = '未定';
 function moveTabOn() { return !(S.settings && S.settings.move && S.settings.move.tab === false); }
 function mvItem() { return S.move && S.move.items.filter(i => i.id === S.moveItemId)[0]; }
+function mvRooms() { return (S.move && S.move.rooms) || (S.settings && S.settings.move && S.settings.move.rooms) || ['リビング', 'キッチン', '寝室', 'まありの部屋', 'こうへいの部屋', '洗面所', '風呂', 'トイレ', '玄関']; }
+function roomOf(i) { return mvRooms().indexOf(i.room) >= 0 ? i.room : MV_NOROOM; }
 function isHttp(u) { return /^https?:\/\/[^\s<>"']+$/i.test(String(u || '')); }
-function statusTag(s) {
-  const st = { consider: 'background:var(--muted);color:var(--sub)', decided: 'background:var(--k);color:#fff', bought: 'background:var(--ink);color:#fff' }[s] || '';
-  return '<span style="font-size:10px;font-weight:700;border-radius:8px;padding:2px 7px;white-space:nowrap;' + st + '">' + MV_STATUS[s] + '</span>';
-}
 function sourceLabel(i) {
   return { chosen: '選んだ候補', cheapest: '最安の候補', est: 'だいたいの金額' }[i.source] || '';
 }
+const ICON_CHECK = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>';
 async function renderMove() {
   S.screen = 'move';
   enterSub();
   if (!S.move) S.move = cacheGet('move');
-  if (!S.move) $app.innerHTML = '<div class="screen"><div class="center"><div class="spin"></div></div>' + tabs('move') + '</div>';
+  if (!S.move || !S.move.rooms) $app.innerHTML = '<div class="screen"><div class="center"><div class="spin"></div></div>' + tabs('move') + '</div>';
   else drawMove();
   try {
     S.move = await api('move'); cacheSet('move', S.move);
-    if (S.screen === 'move') drawMove();
+    if (S.screen === 'move' && !mvDrag) drawMove();
   } catch (e) { if (!S.token) return renderNotRegistered(); toast(errMsg(e)); }
 }
 function drawMove() {
-  const d = S.move, c = S.moveCat, t = d.totals[c] || { expect: 0, decided: 0, unknown: 0, count: 0 };
+  const d = S.move, c = S.moveCat, t = d.totals[c] || { expect: 0, bought: 0, unknown: 0, count: 0 };
   const furn = c === d.cats[0];
   let head;
   if (furn) {
@@ -837,37 +880,121 @@ function drawMove() {
     head = '<div class="hero"><span class="s12 sub">' + (rem < 0 ? '家具家電の予算（見込みで計算）' : '家具家電の予算の残り（見込みで計算）') + '</span>' +
       '<div class="row" style="align-items:baseline;gap:6px;flex-wrap:wrap"><span style="font-size:34px;font-weight:700;' + (rem < 0 ? 'color:#FF8A80' : '') + '">' + yen(Math.abs(rem)) + '</span>' +
       (rem < 0 ? '<span class="s15 b" style="color:#FF8A80">オーバー</span>' : '') + '<span class="s13 sub">/ ' + yen(d.budget) + '</span></div>' +
-      '<div class="meter"><div style="width:' + pct(t.decided, scale) + '%;background:#5B93F0"></div><div style="width:' + pct(t.expect - t.decided, scale) + '%;background:#8A8E94"></div></div>' +
-      '<div class="row s12" style="gap:14px;flex-wrap:wrap"><span><span style="color:#5B93F0">■</span> 決めた分 ' + yen(t.decided) + '</span><span><span style="color:#8A8E94">■</span> まだ ' + yen(t.expect - t.decided) + '</span><span class="sub">見込み ' + yen(t.expect) + '</span></div>' +
+      '<div class="meter"><div style="width:' + pct(t.bought, scale) + '%;background:#5B93F0"></div><div style="width:' + pct(t.expect - t.bought, scale) + '%;background:#8A8E94"></div></div>' +
+      '<div class="row s12" style="gap:14px;flex-wrap:wrap"><span><span style="color:#5B93F0">■</span> 購入済み ' + yen(t.bought) + '</span><span><span style="color:#8A8E94">■</span> これから ' + yen(t.expect - t.bought) + '</span><span class="sub">見込み ' + yen(t.expect) + '</span></div>' +
       (t.unknown ? '<span class="s12" style="color:#F0A060">金額未定 ' + t.unknown + '件（見込みに入っていません）</span>' : '') + '</div>';
   } else {
     head = '<div class="card pad col" style="gap:6px"><span class="s12 sub">日用品の見込み（予算なし）</span>' +
       '<span style="font-size:28px;font-weight:700">' + yen(t.expect) + '</span>' +
-      '<span class="s12 sub">決めた分 ' + yen(t.decided) + '</span>' +
+      '<span class="s12 sub">購入済み ' + yen(t.bought) + '</span>' +
       (t.unknown ? '<span class="s12 tred">金額未定 ' + t.unknown + '件（見込みに入っていません）</span>' : '') + '</div>';
   }
   const list = d.items.filter(i => i.category === c);
+  const left = list.filter(i => i.status !== 'bought').length;
+  const rooms = [MV_NOROOM].concat(mvRooms()); // 部屋が未定の物は、決め忘れないよう一番上に出す
+  const sections = rooms.map(r => {
+    const its = list.filter(i => roomOf(i) === r);
+    if (r === MV_NOROOM && !its.length) return '';
+    const sum = its.reduce((a, i) => a + (i.amount || 0), 0);
+    const todo = its.filter(i => i.status !== 'bought'), done = its.filter(i => i.status === 'bought');
+    const grp = (arr, st) => arr.length ? '<div class="mvgrp" data-grp="' + esc(r + '|' + st) + '">' + arr.map(moveRow).join('') + '</div>' : '';
+    return '<div class="col" style="gap:6px"><div class="between" style="padding:0 4px">' +
+      '<span class="s13 b">' + esc(r) + ' <span class="s11 sub" style="font-weight:400">' + (its.length ? its.length + '件' + (sum ? '・' + yen(sum) : '') : '') + '</span></span>' +
+      '<button data-mvaddroom="' + esc(r) + '" aria-label="' + esc(r) + 'に追加" style="height:28px;padding:0 10px;border:none;background:none;color:var(--k);font-size:12px">＋ 追加</button></div>' +
+      (its.length ? '<div class="card list">' + grp(todo, 'consider') + grp(done, 'bought') + '</div>'
+        : '<div class="card sub s12" style="padding:10px 14px;background:#FAF9F6">まだありません</div>') + '</div>';
+  }).join('');
   $app.innerHTML = '<div class="screen"><div class="body">' +
     '<div class="col" style="gap:2px;min-height:44px;justify-content:center"><span class="s12 sub">2人で登録・合計を確認</span><h1 style="margin:0;font-size:20px">引っ越しの買い物</h1></div>' +
     '<div class="toggle-group" role="group" aria-label="分類" style="align-self:stretch">' + d.cats.map(x =>
       '<button style="flex:1;height:34px;font-size:13px" data-mvcat="' + esc(x) + '" class="' + (x === c ? 'on' : '') + '">' + esc(x) + '</button>').join('') + '</div>' +
     head +
-    '<span class="s12 sub" style="padding:0 4px">家具家電＋日用品の見込み <b style="color:var(--ink)">' + yen(d.all.expect) + '</b>（決めた分 ' + yen(d.all.decided) + '）</span>' +
-    '<div class="between"><h2 class="h2" style="font-size:15px">' + esc(c) + ' <span class="s11 sub" style="font-weight:400">' + list.length + '件・押すと詳細と候補</span></h2>' +
+    '<span class="s12 sub" style="padding:0 4px">家具家電＋日用品の見込み <b style="color:var(--ink)">' + yen(d.all.expect) + '</b>（購入済み ' + yen(d.all.bought) + '）</span>' +
+    '<div class="between"><h2 class="h2" style="font-size:15px">' + esc(c) + ' <span class="s11 sub" style="font-weight:400">まだ買っていない物 ' + left + '件</span></h2>' +
     '<button data-act="moveAdd" style="height:32px;padding:0 12px;border:1px solid var(--k);border-radius:16px;background:#fff;color:var(--k);font-size:12px">＋ 追加</button></div>' +
-    (list.length ? '<div class="card list">' + list.map(moveRow).join('') + '</div>'
-      : '<div class="card pad sub s13" style="text-align:center">まだ登録がありません。「＋ 追加」から入れてください</div>') +
-    '</div>' + tabs('move') + '</div>';
+    '<span class="s11 sub" style="padding:0 4px;margin-top:-8px">左の○で購入済みに。長押しして上下に動かすと並べ替え（同じ部屋の中）</span>' +
+    sections + '</div>' + tabs('move') + '</div>';
+  bindDrag();
 }
 function moveRow(i) {
   const ch = i.chosen ? i.cands.filter(x => x.id === i.chosen)[0] : null;
   const sub = [i.cands.length ? '候補 ' + i.cands.length + '件' : '', ch ? (ch.shop || ch.name) : '', !i.cands.length && i.memo ? i.memo : ''].filter(Boolean).join('・');
-  return '<button class="li" data-mvitem="' + esc(i.id) + '"><div style="flex:1;display:flex;flex-direction:column;gap:3px;min-width:0">' +
-    '<span class="row" style="gap:6px;min-width:0"><span style="font-size:14px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(i.name) + '</span>' + statusTag(i.status) + '</span>' +
+  const done = i.status === 'bought';
+  return '<div class="li mvrow" role="button" tabindex="0" data-mvitem="' + esc(i.id) + '" style="cursor:pointer;' + (done ? 'opacity:.55;' : '') + '">' +
+    '<button class="mvcheck" data-mvcheck="' + esc(i.id) + '" aria-label="' + esc(i.name) + 'を' + (done ? '検討中に戻す' : '購入済みにする') + '" style="' + (done ? 'background:var(--ink);border-color:var(--ink)' : '') + '">' + (done ? ICON_CHECK : '') + '</button>' +
+    '<div style="flex:1;display:flex;flex-direction:column;gap:3px;min-width:0">' +
+    '<span style="font-size:14px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(i.name) + '</span>' +
     (sub ? '<span class="s11 sub" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(sub) + '</span>' : '') + '</div>' +
     '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:2px;flex-shrink:0">' +
-    (i.amount == null ? '<span class="s13 sub">金額未定</span>' : '<span class="b">' + yen(i.amount) + '</span><span class="s11 sub">' + sourceLabel(i) + '</span>') + '</div></button>';
+    (i.amount == null ? '<span class="s13 sub">金額未定</span>' : '<span class="b">' + yen(i.amount) + '</span><span class="s11 sub">' + (done ? '購入済み' : sourceLabel(i)) + '</span>') + '</div></div>';
 }
+
+/* ---- 長押しで並べ替え（同じ部屋・同じ状態の中だけ） ---- */
+let mvDrag = null, mvNoClick = 0;
+function bindDrag() {
+  $app.querySelectorAll('.mvrow').forEach(row => {
+    row.addEventListener('contextmenu', e => e.preventDefault());
+    row.addEventListener('touchstart', e => { if (e.touches.length === 1) pressStart(row, e.touches[0].clientX, e.touches[0].clientY, e.target); }, { passive: true });
+    row.addEventListener('mousedown', e => { if (e.button === 0) pressStart(row, e.clientX, e.clientY, e.target); });
+  });
+}
+function pressStart(row, x, y, target) {
+  if (mvDrag || (target && target.closest && target.closest('.mvcheck'))) return;
+  const p = { row, x0: x, y0: y, y, timer: 0, on: false };
+  p.timer = setTimeout(() => dragBegin(p), 450);
+  mvDrag = p;
+}
+function dragBegin(p) {
+  if (mvDrag !== p) return;
+  const grp = p.row.parentElement;
+  if (!grp || grp.children.length < 2) { mvDrag = null; toast('同じ部屋の中に並べ替える物がありません'); return; }
+  p.on = true; p.grp = grp; p.before = [...grp.children].map(r => r.dataset.mvitem).join(',');
+  p.base = p.y; p.shift = 0; p.row.style.transform = '';
+  p.row.classList.add('dragging');
+  document.body.classList.add('mv-dragging');
+}
+function pressMove(x, y, e) {
+  const p = mvDrag; if (!p) return;
+  if (!p.on) { if (Math.abs(x - p.x0) > 8 || Math.abs(y - p.y0) > 8) { clearTimeout(p.timer); mvDrag = null; } return; }
+  if (e && e.cancelable) e.preventDefault(); // 並べ替え中は画面をスクロールさせない
+  p.y = y;
+  // 画面の端に来たら少しずつスクロール
+  const edge = 70, H = window.innerHeight - 64;
+  if (y < edge) { window.scrollBy(0, -10); p.base += 10; } else if (y > H - edge) { window.scrollBy(0, 10); p.base -= 10; }
+  // 指が隣の行の真ん中を越えたら入れ替える（DOMの位置が変わった分は base で打ち消す）
+  const row = p.row;
+  const r = row.getBoundingClientRect();
+  const center = (r.top - p.shift) + (y - p.base) + r.height / 2;
+  const prev = row.previousElementSibling, next = row.nextElementSibling;
+  if (prev) { const q = prev.getBoundingClientRect(); if (center < q.top + q.height / 2) { p.grp.insertBefore(row, prev); p.base -= q.height; } }
+  if (next && row.nextElementSibling === next) { const q = next.getBoundingClientRect(); if (center > q.top + q.height / 2) { p.grp.insertBefore(next, row); p.base += q.height; } }
+  p.shift = y - p.base;
+  row.style.transform = 'translateY(' + p.shift + 'px)';
+}
+function pressEnd() {
+  const p = mvDrag; if (!p) return;
+  clearTimeout(p.timer); mvDrag = null;
+  if (!p.on) return;
+  mvNoClick = Date.now();
+  p.row.classList.remove('dragging'); p.row.style.transform = '';
+  document.body.classList.remove('mv-dragging');
+  const ids = [...p.grp.children].map(r => r.dataset.mvitem);
+  if (ids.join(',') === p.before) return;
+  // 先に画面の並びを変えておき、裏で保存する
+  const pos = {}; ids.forEach((id, i) => { pos[id] = i; });
+  const old = S.move.items.slice();
+  const idx = S.move.items.map((it, i) => pos[it.id] != null ? i : -1).filter(i => i >= 0);
+  const moved = ids.map(id => S.move.items.filter(it => it.id === id)[0]);
+  idx.forEach((k, j) => { S.move.items[k] = moved[j]; });
+  cacheSet('move', S.move);
+  api('moveOrder', { ids }).then(d => { S.move = d; cacheSet('move', d); if (S.screen === 'move' && !mvDrag) drawMove(); })
+    .catch(e => { S.move.items = old; if (S.screen === 'move') drawMove(); toast('並べ替えを保存できませんでした（' + errMsg(e) + '）'); });
+}
+document.addEventListener('touchmove', e => { if (mvDrag) pressMove(e.touches[0].clientX, e.touches[0].clientY, e); }, { passive: false });
+document.addEventListener('mousemove', e => { if (mvDrag) pressMove(e.clientX, e.clientY, e); });
+document.addEventListener('touchend', pressEnd); document.addEventListener('touchcancel', pressEnd);
+document.addEventListener('mouseup', pressEnd);
+document.addEventListener('click', e => { if (Date.now() - mvNoClick < 500) { e.stopPropagation(); e.preventDefault(); } }, true);
 
 /* 品目の詳細と候補 */
 function renderMoveItem() {
@@ -882,13 +1009,14 @@ function renderMoveItem() {
     '<div class="row" style="align-items:baseline;gap:8px">' + (i.amount == null ? '<span class="s15 sub b">金額未定</span>' : '<span style="font-size:24px;font-weight:700">' + yen(i.amount) + '</span><span class="s12 sub">' + sourceLabel(i) + '</span>') + '</div>' +
     (i.est != null && i.source !== 'est' ? '<span class="s11 sub">だいたいの金額 ' + yen(i.est) + '</span>' : '') +
     (i.memo ? '<span class="s13" style="line-height:1.6;word-break:break-all">' + esc(i.memo) + '</span>' : '') + '</div>' +
-    '<div class="col" style="gap:8px"><span class="s13 b">状態</span><div class="seg">' + Object.keys(MV_STATUS).map(s =>
+    '<span class="s12 sub">部屋：' + esc(roomOf(i)) + '</span>' +
+    '<div class="col" style="gap:8px"><span class="s13 b">状態</span><div class="seg" style="grid-template-columns:repeat(2,minmax(0,1fr))">' + Object.keys(MV_STATUS).map(s =>
       '<button data-mvstatus="' + s + '" class="' + (i.status === s ? 'on' : '') + '">' + MV_STATUS[s] + '</button>').join('') + '</div></div>' +
     '<div class="between"><h2 class="h2">候補 <span class="s11 sub" style="font-weight:400">安い順</span></h2>' +
     '<button data-act="candAdd" style="height:32px;padding:0 12px;border:1px solid var(--k);border-radius:16px;background:#fff;color:var(--k);font-size:12px">＋ 候補を追加</button></div>' +
     (i.cands.length ? i.cands.map(c => candCard(i, c)).join('')
       : '<div class="card pad sub s13" style="text-align:center;line-height:1.7">候補はまだありません。<br>お店や商品のリンクを貼ると商品名が入ります</div>') +
-    '<span class="s11 sub" style="line-height:1.6">「これにする」を押すと、その金額が品目の金額になり、状態が「決定」になります。選んでいない間は、いちばん安い候補の金額で見込みを出します。</span>' +
+    '<span class="s11 sub" style="line-height:1.6">「これにする」を押すと、その金額が品目の金額になります。選んでいない間は、いちばん安い候補の金額で見込みを出します。買ったら状態を「購入済み」にしてください。</span>' +
     '</div>' + tabs('move') + '</div>';
 }
 function candCard(i, c) {
@@ -926,9 +1054,9 @@ async function moveWrite(name, payload, msg, after) {
 }
 
 /* 品目の追加・修正 */
-function openMoveEdit(item) {
-  S.moveForm = item ? { id: item.id, name: item.name, category: item.category, est: item.est == null ? '' : String(item.est), memo: item.memo, dirty: false }
-    : { id: '', name: '', category: S.moveCat, est: '', memo: '', dirty: false };
+function openMoveEdit(item, room) {
+  S.moveForm = item ? { id: item.id, name: item.name, category: item.category, est: item.est == null ? '' : String(item.est), memo: item.memo, room: roomOf(item) === MV_NOROOM ? '' : item.room, dirty: false }
+    : { id: '', name: '', category: S.moveCat, est: '', memo: '', room: room && room !== MV_NOROOM ? room : '', dirty: false };
   renderMoveEdit();
 }
 function renderMoveEdit() {
@@ -942,6 +1070,8 @@ function renderMoveEdit() {
     '<div class="field"><label for="mvMemo" class="s13 sub" style="flex-shrink:0">メモ</label><input id="mvMemo" maxlength="200" value="' + esc(f.memo) + '" placeholder="例：ニトリで見る"></div></div>' +
     '<div class="col" style="gap:8px"><span class="s13 b">分類</span><div class="seg" style="grid-template-columns:repeat(2,minmax(0,1fr))">' + cats.map(c =>
       '<button data-mvfcat="' + esc(c) + '" class="' + (f.category === c ? 'on' : '') + '">' + esc(c) + '</button>').join('') + '</div></div>' +
+    '<div class="col" style="gap:8px"><span class="s13 b">部屋</span><div class="grid3">' + mvRooms().concat([MV_NOROOM]).map(r =>
+      '<button class="chip ' + ((f.room || MV_NOROOM) === r ? 'on' : '') + '" data-mvfroom="' + esc(r) + '" style="font-size:12px">' + esc(r) + '</button>').join('') + '</div></div>' +
     '<span class="s11 sub" style="line-height:1.6">同じ物が何台かあるときは、台数分を別々に登録してください（例：エアコンを3つ）。金額は候補を入れると、そちらが優先されます。</span>' +
     '</div><div class="foot"' + (f.id ? ' style="display:grid;grid-template-columns:1fr 2fr;gap:8px"' : '') + '>' +
     (f.id ? '<button class="btn sm danger" data-act="moveDel">削除</button>' : '') +
@@ -952,7 +1082,7 @@ function renderMoveEdit() {
 function saveMoveItem() {
   const f = S.moveForm;
   if (!f.name.trim()) { toast('名前を入れてください'); return; }
-  moveWrite('moveSave', { item: { id: f.id, name: f.name, category: f.category, est: f.est, memo: f.memo } }, '保存しています', d => {
+  moveWrite('moveSave', { item: { id: f.id, name: f.name, category: f.category, est: f.est, memo: f.memo, room: f.room } }, '保存しています', d => {
     toast('保存しました');
     S.moveForm = null; S.moveCat = f.category;
     if (f.id) { S.moveItemId = f.id; go('moveItem'); } else go('move');
