@@ -75,7 +75,7 @@ function route_(b) {
     case 'moveBudget': auth_(b.token); return moveBudget_(b.amount);
     case 'moveTab': auth_(b.token); return moveTab_(b.on);
     case 'moveOrder': auth_(b.token); return moveOrder_(b.ids);
-    case 'moveRooms': auth_(b.token); return moveRooms_(b.names, b.renames);
+    case 'moveRooms': auth_(b.token); return moveRooms_(b.names, b.renames, b.tabs);
     default: throw new Error('unknown_api');
   }
 }
@@ -280,7 +280,7 @@ function getSettings_() {
   const registered = {};
   rows_('devices').forEach(r => { if (String(r.label) === 'phone' && String(r.revoked) !== 'true') registered[r.person] = true; });
   return { budget: getBudget_(thisMonth_()), categories: getCategories_(), payerTracking: setting_('payer_tracking') === 'true', people: PEOPLE, registered: registered,
-    move: { budget: moveBudgetValue_(), tab: setting_('move_tab') !== 'false', rooms: moveRoomList_() } };
+    move: { budget: moveBudgetValue_(), tab: setting_('move_tab') !== 'false', rooms: moveRoomList_(), roomTabs: moveRoomTabs_() } };
 }
 
 /** 今月から反映（過去の月はそのまま） */
@@ -635,6 +635,17 @@ function moveRoomList_() {
   try { const v = JSON.parse(setting_('move_rooms') || 'null'); if (v && v.length) return v.map(String); } catch (e) {}
   return MOVE_ROOMS_DEFAULT.slice();
 }
+/** 部屋ごとに出すタブ（家具家電・日用品）。設定がない部屋は両方 */
+function moveRoomTabs_() {
+  let m = {};
+  try { m = JSON.parse(setting_('move_room_tabs') || '{}') || {}; } catch (e) { m = {}; }
+  const out = {};
+  moveRoomList_().forEach(r => {
+    const t = (m[r] || []).filter(x => MOVE_CATS.indexOf(x) >= 0);
+    out[r] = t.length ? t : MOVE_CATS.slice();
+  });
+  return out;
+}
 function sortKey_(r) { const n = num_(r.sort); return n == null ? r._row : n; }
 const MOVE_BUDGET_DEFAULT = 1000000; // 家具家電の予算（1人50万円ずつ）
 // 最初に入れておく品目（LINEのノートの内容）：[名前, だいたいの金額, メモ]
@@ -717,7 +728,7 @@ function getMove_() {
     if (i.status === 'bought') t.bought += i.amount;
   });
   return {
-    items: items, totals: totals, budget: moveBudgetValue_(), cats: MOVE_CATS, rooms: moveRoomList_(),
+    items: items, totals: totals, budget: moveBudgetValue_(), cats: MOVE_CATS, rooms: moveRoomList_(), roomTabs: moveRoomTabs_(),
     all: { expect: totals[MOVE_CATS[0]].expect + totals[MOVE_CATS[1]].expect, bought: totals[MOVE_CATS[0]].bought + totals[MOVE_CATS[1]].bought },
     people: PEOPLE
   };
@@ -877,15 +888,23 @@ function moveOrder_(ids) {
   } finally { lock.releaseLock(); }
 }
 
-/** 部屋の一覧を保存。renames {旧: 新} で名前を変えた部屋の品目も付け替える。消した部屋の品目は「未定」に出る */
-function moveRooms_(names, renames) {
+/** 部屋の一覧を保存。renames {旧: 新} で名前を変えた部屋の品目も付け替える。消した部屋の品目は「未定」に出る。
+ *  tabs {部屋: ['家具家電','日用品']} で、その部屋を出すタブを変える（渡さない部屋は今の設定のまま） */
+function moveRooms_(names, renames, tabs) {
   const clean = (names || []).map(n => String(n).trim().slice(0, 12)).filter(Boolean)
     .filter((n, i, a) => a.indexOf(n) === i && n !== '未定').slice(0, 30);
   if (!clean.length) throw new Error('empty');
   const lock = LockService.getScriptLock(); lock.waitLock(10000);
   try {
-    setSetting_('move_rooms', JSON.stringify(clean));
     const rn = renames || {};
+    const oldTabs = moveRoomTabs_(), newTabs = {};
+    const inv = {}; Object.keys(rn).forEach(k => { inv[String(rn[k])] = k; });
+    clean.forEach(r => {
+      const given = tabs && tabs[r] ? tabs[r].filter(x => MOVE_CATS.indexOf(x) >= 0) : null;
+      newTabs[r] = given && given.length ? given : (oldTabs[r] || oldTabs[inv[r]] || MOVE_CATS.slice());
+    });
+    setSetting_('move_rooms', JSON.stringify(clean));
+    setSetting_('move_room_tabs', JSON.stringify(newTabs));
     const sh = sheet_('move_items');
     rows_('move_items').forEach(r => {
       const to = rn[String(r.room)];
