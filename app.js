@@ -117,6 +117,13 @@ function tabs(on) {
   if (on === 'move' || on === 'moveSettings') {
     const f = on === 'move' && S.moveCat !== '日用品', d = on === 'move' && S.moveCat === '日用品';
     list = [b('top', 'トップ', ICON.grid), b('moveF', '家具家電', ICON.box, f), b('moveD', '日用品', ICON.bag, d), b('moveSettings', '設定', ICON.menu, on === 'moveSettings')];
+  } else if (/^lv/.test(on)) {
+    const o = on === 'lvResult' ? 'lvResult' : on === 'lvSettings' ? 'lvSettings' : 'lvHome';
+    list = [b('top', 'トップ', ICON.grid), b('lvHome', 'ホーム', ICON.home, o === 'lvHome'), b('lvResult', '月の結果', ICON.chart, o === 'lvResult'), b('lvSettings', '設定', ICON.menu, o === 'lvSettings')];
+  } else if (on === 'shop') {
+    list = [b('top', 'トップ', ICON.grid), b('shop', 'リスト', ICON.bag, true)];
+  } else if (on === 'goals') {
+    list = [b('top', 'トップ', ICON.grid), b('goals', '目標', ICON.chart, true)];
   } else {
     list = [b('top', 'トップ', ICON.grid), b('home', 'ホーム', ICON.home, on === 'home'), b('result', '月の結果', ICON.chart, on === 'result'), b('settings', '設定', ICON.menu, on === 'settings')];
   }
@@ -587,7 +594,10 @@ function drawSettings() {
       '<span class="s11 sub" style="padding:0 4px">自動は、スマホのダークモードの設定に合わせます。</span>' +
       h('使う機能') + '<div class="card"><div class="field"><span>交際費</span><span class="s12 sub">いつも使う</span></div>' +
       '<div class="field"><div class="col" style="gap:2px"><span>引っ越し</span><span class="s11 sub">オフにするとトップに出なくなります。データは消えません</span></div>' +
-      '<button class="switch ' + (mv.tab ? 'on' : '') + '" role="switch" aria-checked="' + mv.tab + '" aria-label="引っ越しを使う" data-act="moveTab"><span></span></button></div></div>' +
+      '<button class="switch ' + (mv.tab ? 'on' : '') + '" role="switch" aria-checked="' + mv.tab + '" aria-label="引っ越しを使う" data-act="moveTab"><span></span></button></div>' +
+      [['lv', '生活費', '同棲後の家計簿（手取りの比率で出し合う）'], ['shop', '買い物リスト', '2人で共有。fliphomeのウィジェットにも出せます'], ['goal', '貯金の目標', '目標ごとに積立・余りを記録']].map(f =>
+        '<div class="field"><div class="col" style="gap:2px"><span>' + f[1] + '</span><span class="s11 sub">' + f[2] + '</span></div>' +
+        '<button class="switch ' + (feat(f[0]) ? 'on' : '') + '" role="switch" aria-checked="' + feat(f[0]) + '" aria-label="' + f[1] + 'を使う" data-feat="' + f[0] + '"><span></span></button></div>').join('') + '</div>' +
       h('端末') + '<div class="card">' +
       // 相手が登録済みなら「登録し直す」（スマホを替えた・ホーム画面のアプリで消えたとき用）、まだなら「招待する」
       '<button class="field" style="width:100%;background:none;border-left:none;border-right:none;border-top:none;text-align:left" data-invite="' + other + '"><span>' +
@@ -765,12 +775,20 @@ function hasUnsaved() {
   if (S.screen === 'manual' && S.manual && (S.manual.amount || S.manual.who || S.manual.category)) return true;
   if (S.screen === 'moveEdit' && S.moveForm && S.moveForm.dirty) return true;
   if (S.screen === 'moveCand' && S.candForm && S.candForm.dirty) return true;
+  if (S.screen === 'lvReceipt' && S.lvDraft && S.lvDraft.dirty) return true;
+  if (S.screen === 'lvManual' && S.lvManual && (S.lvManual.amount || S.lvManual.category)) return true;
+  if (S.screen === 'goalEdit' && S.goalForm && S.goalForm.dirty) return true;
   return false;
 }
 /** 戻ったときの行き先。トップ ← 各機能のホーム ← その先の画面 */
 function parentOf(sc) {
   switch (sc) {
-    case 'home': case 'move': case 'common': return 'top';
+    case 'home': case 'move': case 'common': case 'lvHome': case 'shop': case 'goals': return 'top';
+    case 'lvResult': case 'lvSettings': case 'lvManual': return 'lvHome';
+    case 'lvDetail': return S.lvBack || 'lvHome';
+    case 'lvReceipt': return S.lvDraft && S.lvDraft.id ? 'lvDetail' : 'lvHome';
+    case 'goalDetail': return 'goals';
+    case 'goalEdit': return S.goalForm && S.goalForm.id ? 'goalDetail' : 'goals';
     case 'result': case 'settings': case 'manual': return 'home';
     case 'detail': return S.backTo === 'result' ? 'result' : 'home';
     case 'receipt': return S.draft && S.draft.id ? 'detail' : 'home';
@@ -780,7 +798,7 @@ function parentOf(sc) {
     default: return '';
   }
 }
-function clearForms() { S.draft = null; S.manual = null; S.moveForm = null; S.candForm = null; }
+function clearForms() { S.draft = null; S.manual = null; S.moveForm = null; S.candForm = null; S.lvDraft = null; S.lvManual = null; S.goalForm = null; }
 let goingTop = false;
 window.addEventListener('popstate', () => {
   if (document.getElementById('dlg') || document.getElementById('sht')) {
@@ -816,6 +834,16 @@ function go(screen) {
   else if (screen === 'moveF' || screen === 'moveD') { S.moveCat = screen === 'moveD' ? '日用品' : '家具家電'; renderMove(); }
   else if (screen === 'move') renderMove();
   else if (screen === 'moveItem') renderMoveItem();
+  else if (screen === 'lvHome') renderLvHome();
+  else if (screen === 'lvResult') renderLvResult();
+  else if (screen === 'lvSettings') renderLvSettings();
+  else if (screen === 'lvDetail') renderLvDetail();
+  else if (screen === 'lvReceipt') renderLvReceipt();
+  else if (screen === 'lvManual') renderLvManual();
+  else if (screen === 'shop') renderShop();
+  else if (screen === 'goals') renderGoals();
+  else if (screen === 'goalDetail') renderGoalDetail();
+  else if (screen === 'goalEdit') renderGoalEdit();
   window.scrollTo(0, 0);
 }
 
@@ -825,6 +853,9 @@ function renderTop() {
   drawTop();
   api('summary', { month: thisMonth() }).then(d => { S.summary = d; S.people = d.people; cacheSet('summary', d); if (S.screen === 'top') drawTop(); }).catch(e => { if (!S.token) renderNotRegistered(); });
   if (moveTabOn() && !mvPending) api('move').then(d => { if (mvPending) return; S.move = d; cacheSet('move', d); if (S.screen === 'top') drawTop(); }).catch(() => {});
+  if (feat('lv')) api('lvMonth', { month: thisMonth() }).then(d => { S.lv = d; cacheSet('lv_' + d.month, d); if (S.screen === 'top') drawTop(); }).catch(() => {});
+  if (feat('shop') && !shopPending) api('shop').then(d => { if (shopPending) return; S.shop = d; cacheSet('shop', d); if (S.screen === 'top') drawTop(); }).catch(() => {});
+  if (feat('goal')) api('goals').then(d => { S.goals = d; cacheSet('goals', d); if (S.screen === 'top') drawTop(); }).catch(() => {});
 }
 function drawTop() {
   const d = S.summary, mv = S.move;
@@ -847,13 +878,31 @@ function drawTop() {
   $app.innerHTML = '<div class="screen"><div class="body">' +
     '<div class="between" style="min-height:44px"><h1 style="margin:0;font-size:22px">ふたりぶん</h1>' +
     '<button class="icon-btn" data-go="common" aria-label="設定">' + ICON.gear('currentColor') + '</button></div>' +
-    card('home', '交際費', kosai) + move +
+    card('home', '交際費', kosai) + move + topExtra(card) +
     '</div></div>';
   maybeA2HS();
 }
 
+function topExtra(card) {
+  let h = '';
+  if (feat('lv')) {
+    const d = S.lv || cacheGet('lv_' + thisMonth());
+    h += card('lvHome', '生活費', d ? '<span class="s12 sub">' + monthLabel(d.month) + 'の使える残り</span><div class="row" style="align-items:baseline;gap:6px"><span style="font-size:28px;font-weight:700;' + (d.remaining < 0 ? 'color:var(--red)' : '') + '">' + yen(d.remaining) + '</span><span class="s13 sub">/ ' + yen(d.usable) + '</span></div>' + (d.pending ? '<span class="s12" style="color:#F0A060">金額待ちの固定費 ' + d.pending + '件</span>' : '') : '<span class="s13 sub">読み込み中…</span>');
+  }
+  if (feat('shop')) {
+    const d = S.shop || cacheGet('shop');
+    const todo = d ? d.items.filter(i => !i.done) : null;
+    h += card('shop', '買い物リスト', todo ? (todo.length ? '<span class="s13">' + todo.slice(0, 4).map(i => esc(i.name)).join('・') + (todo.length > 4 ? ' ほか' + (todo.length - 4) + '件' : '') + '</span>' : '<span class="s13 sub">買う物はありません</span>') : '<span class="s13 sub">読み込み中…</span>');
+  }
+  if (feat('goal')) {
+    const d = S.goals || cacheGet('goals');
+    h += card('goals', '貯金の目標', d ? (d.goals.length ? d.goals.slice(0, 3).map(g => '<div class="between s13"><span>' + esc(g.name) + '</span><span class="b">' + yen(g.saved) + (g.target ? '<span class="s11 sub" style="font-weight:400"> / ' + yen(g.target) + '</span>' : '') + '</span></div>').join('') : '<span class="s13 sub">目標はまだありません</span>') : '<span class="s13 sub">読み込み中…</span>');
+  }
+  return h;
+}
+
 document.addEventListener('click', ev => {
-  const t = ev.target.closest('button,[data-go],[data-mvitem]');
+  const t = ev.target.closest('button,[data-go],[data-mvitem],[data-shopitem]');
   if (!t) return;
   const ds = t.dataset;
   if (ds.go) {
@@ -866,6 +915,9 @@ document.addEventListener('click', ev => {
     }
     return go(ds.go);
   }
+  if (Object.keys(ds).some(k => /^lv/.test(k))) return lvClick(ds, t);
+  if (Object.keys(ds).some(k => /^shop/.test(k))) return shopClick(ds);
+  if (Object.keys(ds).some(k => /^(goal|gmode|gsrc)/.test(k))) return goalClick(ds);
   if (ds.entry) return openDetail(ds.entry);
   if (ds.month) { S.month = shiftMonth(S.month, Number(ds.month)); S.monthData = null; return renderResult(); }
   if (ds.filter) { S.filter = ds.filter; return drawResult(S.monthData); }
@@ -882,6 +934,10 @@ document.addEventListener('click', ev => {
   }
   if (ds.cedit) return editCat(Number(ds.cedit));
   if (ds.invite) return invite(ds.invite);
+  if (ds.feat) {
+    const k = ds.feat, on = !feat(k), st = S.settings, label = { lv: '生活費', shop: '買い物リスト', goal: '貯金の目標' }[k];
+    return api('feature', { key: k, on }).then(v => { st.features = Object.assign({}, st.features, { [k]: v }); cacheSet('settings', st); if (!v && lsGet('fb_space') === k) lsSet('fb_space', 'top'); drawSettings(); toast(v ? label + 'をトップに出しました' : label + 'をオフにしました'); }).catch(e => toast(errMsg(e)));
+  }
   if (ds.undoTopup) return undoTopup(ds.undoTopup);
   if (ds.mvcat) { S.moveCat = ds.mvcat; return drawMove(); }
   if (ds.mvitem) { if (mvSaving(ds.mvitem)) { toast('保存が終わるまで少し待ってください'); return; } S.moveItemId = ds.mvitem; return go('moveItem'); }
@@ -1048,8 +1104,8 @@ function pressStart(row, x, y, target) {
 function dragBegin(p) {
   if (mvDrag !== p) return;
   const grp = p.row.parentElement;
-  if (!grp || grp.children.length < 2) { mvDrag = null; toast('同じ部屋の中に並べ替える物がありません'); return; }
-  p.on = true; p.grp = grp; p.before = [...grp.children].map(r => r.dataset.mvitem).join(',');
+  if (!grp || grp.children.length < 2) { mvDrag = null; toast(grp.dataset.kind === 'shop' ? '並べ替える物がありません' : '同じ部屋の中に並べ替える物がありません'); return; }
+  p.on = true; p.grp = grp; p.before = [...grp.children].map(r => r.dataset.mvitem || r.dataset.shopitem).join(',');
   p.base = p.y; p.shift = 0; p.row.style.transform = '';
   p.row.classList.add('dragging');
   document.body.classList.add('mv-dragging');
@@ -1079,6 +1135,17 @@ function pressEnd() {
   mvNoClick = Date.now();
   p.row.classList.remove('dragging'); p.row.style.transform = '';
   document.body.classList.remove('mv-dragging');
+  if (p.grp.dataset.kind === 'shop') {
+    const sids = [...p.grp.children].map(r => r.dataset.shopitem);
+    if (sids.join(',') === p.before) return;
+    const moved = sids.map(id => S.shop.items.filter(it => it.id === id)[0]);
+    const keys = moved.map(it => it.k || 0).sort((a, b) => a - b);
+    for (let i = 1; i < keys.length; i++) if (keys[i] <= keys[i - 1]) keys[i] = keys[i - 1] + 1;
+    moved.forEach((it, i) => { it.k = keys[i]; });
+    shopResort();
+    if (sids.some(mvSaving)) return;
+    return shopSend('shopOrder', { ids: sids }, '並べ替え');
+  }
   const ids = [...p.grp.children].map(r => r.dataset.mvitem);
   if (ids.join(',') === p.before) return;
   // 先に画面の並びを変えておき、裏で保存する
@@ -1362,6 +1429,594 @@ function delCand() {
   };
 }
 
+/* ==========================================================
+   生活費（同棲後の家計簿）・買い物リスト・貯金の目標
+   どれも共通の設定の「使う機能」でオンにするまで出さない。交際費の数字には混ぜない。
+   ========================================================== */
+function feat(k) { return !!(S.settings && S.settings.features && S.settings.features[k]); }
+const LV_PAYER = { c: '共通口座', k: 'こうへい', m: 'まあり' };
+
+/* ---------- 生活費：ホーム ---------- */
+async function renderLvHome() {
+  S.screen = 'lvHome'; enterSub(); lsSet('fb_space', 'lv');
+  const m = thisMonth();
+  if (!S.lv || S.lv.month !== m) S.lv = cacheGet('lv_' + m);
+  if (!S.lv) $app.innerHTML = '<div class="screen"><div class="center"><div class="spin"></div></div>' + tabs('lvHome') + '</div>';
+  else drawLvHome();
+  try { S.lv = await api('lvMonth', { month: m }); cacheSet('lv_' + m, S.lv); if (S.screen === 'lvHome') drawLvHome(); }
+  catch (e) { if (!S.token) return renderNotRegistered(); toast(errMsg(e)); }
+}
+function contribLine(d) {
+  const c = d.contrib;
+  const who = p => '<div class="between s13"><span class="row" style="gap:6px"><span class="dot ' + p + '"></span>' + nm(p) + ' ' + yen(c[p]) + '<span class="s11 sub">（' + c.ratio[p] + '%）</span></span>' +
+    (d.paid[p] ? '<span class="s12" style="color:var(--k)">入金済み</span>'
+      : (p === S.me ? '<button data-lv="paid" style="height:28px;padding:0 10px;border:1px solid var(--k);border-radius:14px;background:var(--card);color:var(--k);font-size:12px">入れた</button>' : '<span class="s12 sub">まだ</span>')) + '</div>';
+  return '<div class="card pad col" style="gap:8px"><div class="between"><span class="s13 b">今月それぞれが入れる額</span>' +
+    (c.provisional ? '<span class="s11" style="color:#F0A060">仮（手取りがそろうと確定）</span>' : '<span class="s11 sub">手取りの比率</span>') + '</div>' +
+    who('k') + who('m') +
+    (!d.income.mine ? '<button data-go="lvSettings" style="min-height:34px;padding:6px 10px;line-height:1.5;border:1px dashed var(--k);border-radius:10px;background:none;color:var(--k);font-size:12px">今月の自分の手取りを入れる（相手には金額は見えません）</button>' : '') + '</div>';
+}
+function drawLvHome() {
+  const d = S.lv, rem = d.remaining;
+  $app.innerHTML = '<div class="screen"><div class="body">' +
+    '<div class="col" style="gap:2px;min-height:44px;justify-content:center"><span class="s12 sub">' + monthLabel(d.month) + '</span><h1 style="margin:0;font-size:20px">生活費</h1></div>' +
+    '<div class="hero"><span class="s12 sub">今月使える残り</span>' +
+    '<div class="row" style="align-items:baseline;gap:6px"><span style="font-size:34px;font-weight:700;' + (rem < 0 ? 'color:#FF8A80' : '') + '">' + yen(rem) + '</span><span class="s13 sub">/ ' + yen(d.usable) + '</span></div>' +
+    '<div class="meter"><div style="width:' + pct(d.spent, Math.max(d.usable, d.spent)) + '%;background:#5B93F0"></div></div>' +
+    '<span class="s12 sub">使った額 ' + yen(d.spent) + '（あと' + daysLeft() + '日）' + (d.savingsIn ? '・貯金の積立 ' + yen(d.savingsIn) + 'を先に引いています' : '') + '</span></div>' +
+    (d.pending ? '<button class="warn" data-go="lvResult" style="border:none;text-align:left">金額待ちの固定費が ' + d.pending + '件あります。請求が来たら金額を入れてください ›</button>' : '') +
+    contribLine(d) +
+    '<div class="grid2"><button class="big-btn primary" data-lv="capture">' + ICON.cam('#FFFFFF') + '撮影する</button>' +
+    '<button class="big-btn outline" data-lv="manual">' + ICON.pen('currentColor') + '手入力</button></div>' +
+    '<div class="between"><h2 class="h2" style="font-size:15px">最近の明細</h2><button data-go="lvResult" style="border:none;background:none;color:var(--k);font-size:13px">すべて見る</button></div>' +
+    (d.entries.length ? '<div class="card list">' + d.entries.slice(0, 5).map(lvRow).join('') + '</div>'
+      : '<div class="card pad sub s13" style="text-align:center">今月の記録はまだありません</div>') +
+    '</div>' + tabs('lvHome') + '</div>';
+}
+function lvRow(e) {
+  const cats = e.items.map(i => i.category).filter((c, i, a) => a.indexOf(c) === i).join('・');
+  return '<button class="li" data-lventry="' + esc(e.id) + '"><div style="flex:1;display:flex;flex-direction:column;gap:2px;min-width:0">' +
+    '<span style="font-size:14px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(e.store || e.items[0] && e.items[0].name || '明細') + '</span>' +
+    '<span class="s11 sub">' + esc(e.date.slice(5).replace('-', '/') + '・' + cats + (e.payer !== 'c' ? '・' + LV_PAYER[e.payer] + 'が立て替え' : '') + (e.inputBy === 'auto' ? '・固定費' : '')) + '</span></div>' +
+    '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:2px">' +
+    (e.pending ? '<span class="s12" style="color:#F0A060;font-weight:700">金額待ち</span>' : '<span class="b">' + yen(e.total) + '</span>') + '</div></button>';
+}
+
+/* ---------- 生活費：月の結果 ---------- */
+async function renderLvResult() {
+  S.screen = 'lvResult'; enterSub(); lsSet('fb_space', 'lv');
+  S.lvMonth = S.lvMonth || thisMonth();
+  const c = cacheGet('lv_' + S.lvMonth);
+  if (c) { S.lvR = c; drawLvResult(); } else $app.innerHTML = '<div class="screen"><div class="center"><div class="spin"></div></div>' + tabs('lvResult') + '</div>';
+  const mo = S.lvMonth;
+  try { const d = await api('lvMonth', { month: mo }); cacheSet('lv_' + mo, d); if (S.screen === 'lvResult' && S.lvMonth === mo) { S.lvR = d; drawLvResult(); } }
+  catch (e) { toast(errMsg(e)); }
+}
+function trendSvg(d) {
+  const sel = S.lvTrendCat || '';
+  const vals = sel ? d.trend.cats[sel] || [] : d.trend.total;
+  const max = Math.max(1, Math.max.apply(null, vals));
+  const W = 320, H = 120, bw = 34, gap = (W - bw * vals.length) / (vals.length + 1);
+  return '<svg viewBox="0 0 ' + W + ' ' + (H + 34) + '" width="100%" role="img" aria-label="直近6か月の推移">' + vals.map((v, i) => {
+    const h = Math.round(v / max * H), x = gap + i * (bw + gap), last = i === vals.length - 1;
+    return '<rect x="' + x + '" y="' + (H - h + 14) + '" width="' + bw + '" height="' + Math.max(h, v ? 2 : 0) + '" rx="4" fill="' + (last ? 'var(--k)' : 'var(--dotted)') + '"/>' +
+      '<text x="' + (x + bw / 2) + '" y="' + (H - h + 10) + '" font-size="9" text-anchor="middle" fill="var(--sub)">' + (v ? Math.round(v / 1000) + '千' : '') + '</text>' +
+      '<text x="' + (x + bw / 2) + '" y="' + (H + 30) + '" font-size="10" text-anchor="middle" fill="var(--sub)">' + Number(d.trend.months[i].slice(5)) + '月</text>';
+  }).join('') + '</svg>';
+}
+function drawLvResult() {
+  const d = S.lvR;
+  const over = d.cats.filter(c => (c.budget && c.spent > c.budget) || (c.prev > 0 && c.spent > c.prev * 1.3 && c.spent - c.prev >= 3000));
+  const diff = d.spent - d.prevSpent;
+  const reimb = ['k', 'm'].filter(p => d.reimburse[p] > 0);
+  const surplusGoals = d.surplus > 0 && !d.surplusDone && feat('goal');
+  $app.innerHTML = '<div class="screen"><div class="body">' +
+    '<div class="between" style="min-height:44px"><button class="icon-btn" data-lv="prev" aria-label="前の月">' + ICON.prev + '</button><h1 style="margin:0;font-size:18px">生活費 ' + monthLabel(d.month) + '</h1>' +
+    '<button class="icon-btn" data-lv="next" aria-label="次の月"' + (d.month >= thisMonth() ? ' disabled style="opacity:.3"' : '') + '>' + ICON.next + '</button></div>' +
+    '<div class="card pad col" style="gap:6px"><div class="between"><span class="s13 sub">使った額</span><span class="b" style="font-size:20px">' + yen(d.spent) + '</span></div>' +
+    '<div class="between s12"><span class="sub">使える額 ' + yen(d.usable) + '</span><span class="' + (d.remaining < 0 ? 'tred b' : 'sub') + '">' + (d.remaining < 0 ? yen(-d.remaining) + ' オーバー' : '残り ' + yen(d.remaining)) + '</span></div>' +
+    '<span class="s12 sub">前の月より ' + (diff >= 0 ? '+' : '−') + yen(Math.abs(diff)).replace('-', '') + '</span>' +
+    '<button data-lv="share" style="align-self:flex-end;height:30px;padding:0 12px;border:1px solid var(--border);border-radius:15px;background:var(--card);font-size:12px">共有</button></div>' +
+    (surplusGoals ? '<button class="card pad col" data-lv="surplus" style="gap:4px;border:1.5px solid var(--k);text-align:left;color:var(--ink)"><span class="b s15">余り ' + yen(d.surplus) + ' を貯金に入れる</span><span class="s12 sub">貯金の目標に振り分けます ›</span></button>' : '') +
+    (over.length ? '<div class="warn"><b>使いすぎの費目</b><br>' + over.map(c => esc(c.name) + '：' + yen(c.spent) + (c.budget && c.spent > c.budget ? '（予算 ' + yen(c.budget) + '）' : '（前の月 ' + yen(c.prev) + '）')).join('<br>') + '</div>' : '') +
+    (reimb.length ? '<div class="card pad col" style="gap:8px"><span class="s13 b">立て替えの精算</span>' + reimb.map(p => '<span class="s13">共通口座から' + nm(p) + 'に ' + yen(d.reimburse[p]) + ' 返す</span>').join('') +
+      (d.settled ? '<span class="s12" style="color:var(--k)">精算済み</span>' : '<button data-lv="settle" class="btn sm ghost">精算した</button>') + '</div>' : '') +
+    '<h2 class="h2">費目ごと</h2><div class="card">' + d.cats.filter(c => c.spent || c.budget).map(c => {
+      const ov = c.budget && c.spent > c.budget, cd = c.spent - c.prev;
+      return '<button class="field" data-lvcat="' + esc(c.name) + '" style="width:100%;background:none;border-left:none;border-right:none;border-top:none;text-align:left;flex-direction:column;align-items:stretch;gap:4px">' +
+        '<div class="between"><span>' + esc(c.name) + '</span><span class="' + (ov ? 'tred b' : 'b') + '">' + yen(c.spent) + (c.budget ? '<span class="s11 sub" style="font-weight:400"> / ' + yen(c.budget) + '</span>' : '') + '</span></div>' +
+        (c.budget ? '<div class="pbar"><div style="width:' + pct(c.spent, c.budget) + '%;background:' + (ov ? 'var(--red)' : 'var(--k)') + '"></div></div>' : '') +
+        '<span class="s11 sub">前の月より ' + (cd >= 0 ? '+' : '−') + yen(Math.abs(cd)).replace('-', '') + '</span></button>';
+    }).join('') + '</div>' +
+    '<div class="between"><h2 class="h2">推移（6か月）</h2><span class="s12 sub">' + esc(S.lvTrendCat || '合計') + (S.lvTrendCat ? ' <button data-lv="trendAll" style="border:none;background:none;color:var(--k);font-size:12px">合計に戻す</button>' : '・費目を押すと切り替え') + '</span></div>' +
+    '<div class="card pad">' + trendSvg(d) + '</div>' +
+    '<h2 class="h2">明細</h2>' +
+    (d.entries.length ? '<div class="card list">' + d.entries.map(lvRow).join('') + '</div>' : '<div class="card pad sub s13" style="text-align:center">記録はありません</div>') +
+    '</div>' + tabs('lvResult') + '</div>';
+}
+function lvShareText(d) {
+  return monthLabel(d.month) + 'の生活費\n使った額 ' + yen(d.spent) + '（使える額 ' + yen(d.usable) + '）\n' +
+    d.cats.filter(c => c.spent).sort((a, b) => b.spent - a.spent).map(c => '・' + c.name + ' ' + yen(c.spent)).join('\n') +
+    (d.reimburse.k || d.reimburse.m ? '\n立て替え：' + ['k', 'm'].filter(p => d.reimburse[p]).map(p => nm(p) + 'に' + yen(d.reimburse[p])).join('、') : '');
+}
+
+/* ---------- 生活費：明細の詳細 ---------- */
+async function openLvEntry(id, from) {
+  S.lvBack = from || 'lvHome';
+  loading('読み込んでいます');
+  try { S.lvEntry = await api('lvEntry', { id }); closeDialog(); go('lvDetail'); }
+  catch (e) { closeDialog(); toast(errMsg(e)); }
+}
+function renderLvDetail() {
+  S.screen = 'lvDetail'; enterSub();
+  const e = S.lvEntry;
+  $app.innerHTML = '<div class="screen">' + bar('明細の詳細', S.lvBack) + '<div class="body">' +
+    '<div class="card pad col" style="gap:6px"><div class="between"><span class="b" style="font-size:17px">' + esc(e.store || '明細') + '</span><span class="b" style="font-size:20px">' + (e.pending ? '<span style="color:#F0A060">金額待ち</span>' : yen(e.total)) + '</span></div>' +
+    '<span class="s12 sub">' + esc(e.date) + '・' + (e.inputBy === 'auto' ? '固定費（自動）' : '入力 ' + esc(nm(e.inputBy))) + '・払った：' + LV_PAYER[e.payer] + '</span>' +
+    (e.memo && e.memo !== '固定費' ? '<span class="s13">' + esc(e.memo) + '</span>' : '') + '</div>' +
+    '<div class="card">' + e.items.map(it => '<div class="field"><span>' + esc(it.name) + ' <span class="s11 sub">' + esc(it.category) + '</span></span><b>' + yen(it.amount) + '</b></div>').join('') + '</div>' +
+    '</div><div class="foot" style="display:grid;grid-template-columns:1fr 2fr;gap:8px"><button class="btn sm danger" data-lv="del">削除</button>' +
+    '<button class="btn sm primary" data-lv="edit">' + (e.pending ? '金額を入れる' : '直す') + '</button></div>' + tabs(S.lvBack === 'lvResult' ? 'lvResult' : 'lvHome') + '</div>';
+}
+
+/* ---------- 生活費：読み取り結果・修正 ---------- */
+function lvCats() { return (S.lv && S.lv.catNames) || (S.lvR && S.lvR.catNames) || (S.lvCfg && S.lvCfg.categories) || ['食費', '日用品', 'その他']; }
+function renderLvReceipt() {
+  S.screen = 'lvReceipt'; enterSub();
+  const d = S.lvDraft;
+  const sum = d.items.reduce((s, it) => s + (Math.round(Number(it.amount) || 0)), 0);
+  const diff = d.total ? d.total - sum : 0;
+  const ok = d.items.length && d.items.every(it => Math.round(Number(it.amount) || 0) !== 0);
+  $app.innerHTML = '<div class="screen">' + bar(d.id ? (d.pending ? '金額を入れる' : '明細を直す') : '読み取り結果', d.id ? 'lvDetail' : 'lvHome') + '<div class="body">' +
+    '<div class="card pad between"><div class="col" style="gap:4px;flex:1;min-width:0">' +
+    '<input id="lstore" value="' + esc(d.store) + '" placeholder="店名" style="border:none;border-bottom:1px dotted var(--dotted);font-size:15px;font-weight:700;background:transparent;outline:none;padding:2px 0">' +
+    '<input id="ldate" type="date" value="' + esc(d.date) + '" style="border:none;font-size:12px;color:var(--sub);background:transparent;padding:0"></div>' +
+    '<div class="col" style="align-items:flex-end;gap:2px"><span class="s11 sub">合計</span><span id="lsum" style="font-size:18px;font-weight:700">' + yen(sum) + '</span></div></div>' +
+    (diff ? '<div class="warn">品目の合計が支払額（' + yen(d.total) + '）と ' + yen(Math.abs(diff)) + ' ずれています。</div>' : '<span class="s11 sub">品名・金額は押すと直せます。費目を押すと選び直せます</span>') +
+    '<div class="card">' + d.items.map((it, i) =>
+      '<div class="item"><div class="row" style="gap:8px">' +
+      '<input class="name" data-li="' + i + '" data-lf="name" value="' + esc(it.name) + '" aria-label="品名">' +
+      '<button class="pill" data-lvpick="' + i + '">' + esc(it.category) + ' ▾</button>' +
+      '<input class="amt" data-li="' + i + '" data-lf="amount" inputmode="numeric" value="' + esc(it.amount === 0 ? '' : it.amount) + '" placeholder="金額" aria-label="金額">' +
+      '<button class="x" aria-label="この品目を消す" data-lvdel="' + i + '">' + ICON.x + '</button></div></div>').join('') +
+    '<button class="btn sm" style="background:none;color:var(--k);font-weight:500;font-size:13px" data-lv="addItem">＋ 品目を追加</button></div>' +
+    '<div class="col" style="gap:8px"><span class="s13 b">払ったお金</span><div class="seg">' +
+    ['c', 'k', 'm'].map(p => '<button data-lvpayer="' + p + '" class="' + ((d.payer || 'c') === p ? 'on' : '') + '">' + (p === 'c' ? '共通口座' : nm(p) + 'が立て替え') + '</button>').join('') + '</div></div>' +
+    '</div><div class="foot"><button class="btn ' + (ok ? 'primary' : 'disabled') + '" data-lv="save" ' + (ok ? '' : 'disabled') + '>保存する</button></div>' + tabs('lvHome') + '</div>';
+  $app.querySelectorAll('input[data-lf]').forEach(inp => inp.addEventListener('input', () => {
+    const it = d.items[Number(inp.dataset.li)];
+    if (inp.dataset.lf === 'amount') it.amount = Math.round(Number(String(inp.value).replace(/[^\d-]/g, '')) || 0); else it.name = inp.value;
+    d.dirty = true;
+    // 画面を描き直すと、そのまま押した「保存する」が消えるので、合計とボタンだけ直す
+    const sum2 = d.items.reduce((s2, x) => s2 + (Math.round(Number(x.amount) || 0)), 0), ok2 = d.items.every(x => Math.round(Number(x.amount) || 0) !== 0);
+    const st = $app.querySelector('#lsum'); if (st) st.textContent = yen(sum2);
+    const btn = $app.querySelector('[data-lv=save]'); btn.disabled = !ok2; btn.className = 'btn ' + (ok2 ? 'primary' : 'disabled');
+  }));
+  $app.querySelector('#lstore').addEventListener('change', e => { d.store = e.target.value; d.dirty = true; });
+  $app.querySelector('#ldate').addEventListener('change', e => { d.date = e.target.value; d.dirty = true; });
+}
+function lvCapture() {
+  sheet('<h1 style="margin:4px 0 6px;font-size:16px;text-align:center">生活費のレシートを読み取る</h1>' +
+    '<label class="opt">' + ICON.cam('#2F6FD6') + '<span class="col" style="gap:2px"><span class="b s15">カメラで撮る</span><span class="s12 sub">紙のレシート</span></span>' +
+    '<input type="file" accept="image/*" capture="environment" class="hidden" id="lfCam"></label>' +
+    '<label class="opt">' + ICON.photo + '<span class="col" style="gap:2px"><span class="b s15">写真から選ぶ</span><span class="s12 sub">注文履歴のスクショ・撮っておいたレシート</span></span>' +
+    '<input type="file" accept="image/*" class="hidden" id="lfPick"></label>' +
+    '<button class="btn" style="background:none;color:var(--sub);font-weight:400" data-act="closeSheet">キャンセル</button>');
+  ['lfCam', 'lfPick'].forEach(id => document.getElementById(id).addEventListener('change', ev => {
+    const f = ev.target.files && ev.target.files[0]; closeSheet(); if (f) lvReadFile(f);
+  }));
+}
+async function lvReadFile(file) {
+  const ctrl = { cancelled: false };
+  const d = dialog('<div class="spin"></div><div class="b s15" style="text-align:center">レシートを読み取っています</div><div class="s12 sub" style="text-align:center">数秒〜20秒ほどかかります</div><button class="btn sm ghost" id="cancelRead">やめる</button>');
+  d.querySelector('#cancelRead').onclick = () => { ctrl.cancelled = true; closeDialog(); };
+  try {
+    const img = await shrink(file);
+    const r = await api('read', { image: img.data, mime: img.mime, kind: 'lv' });
+    if (ctrl.cancelled) return;
+    closeDialog();
+    S.lvDraft = { store: r.store, date: r.date, total: r.total, items: r.items.map(i => ({ name: i.name, category: i.category, amount: i.amount })), payer: 'c', dirty: true };
+    renderLvReceipt();
+  } catch (e) {
+    if (ctrl.cancelled) return;
+    const dd = dialog('<div class="b s15">読み取れませんでした</div><div class="s12 sub" style="line-height:1.6">' + (String(e.message) === 'unreadable' ? 'レシート全体が入るように、明るい場所でもう一度撮るか、手入力に切り替えてください。' : esc(errMsg(e))) + '</div>' +
+      '<button class="btn sm primary" id="again">撮り直す</button><button class="btn sm outline" id="toManual">手入力にする</button>');
+    dd.querySelector('#again').onclick = () => { closeDialog(); lvCapture(); };
+    dd.querySelector('#toManual').onclick = () => { closeDialog(); openLvManual(); };
+  }
+}
+
+/* ---------- 生活費：手入力 ---------- */
+function openLvManual() { S.lvManual = { amount: '', sign: 1, category: '', date: today(), memo: '', payer: 'c', dirty: false }; go('lvManual'); }
+function renderLvManual() {
+  S.screen = 'lvManual'; enterSub();
+  const f = S.lvManual, cats = lvCats();
+  const amt = Math.round(Number(String(f.amount).replace(/[^\d]/g, '')) || 0);
+  const ok = amt > 0 && f.category;
+  $app.innerHTML = '<div class="screen">' + bar('生活費の手入力', 'lvHome') + '<div class="body">' +
+    '<div class="card pad col" style="gap:4px"><div class="between"><label for="lamt" class="s12 sub">金額</label>' +
+    '<div class="toggle-group" role="group" aria-label="支払いか返金か"><button data-lvsign="1" class="' + (f.sign > 0 ? 'on' : '') + '">支払い</button><button data-lvsign="-1" class="' + (f.sign < 0 ? 'on' : '') + '">返金（マイナス）</button></div></div>' +
+    '<div class="amount-input"><span style="font-size:24px;font-weight:700;color:var(--sub)">' + (f.sign < 0 ? '-¥' : '¥') + '</span><input id="lamt" inputmode="numeric" placeholder="0" value="' + esc(f.amount) + '"></div></div>' +
+    '<div class="col" style="gap:8px"><span class="s13 b">費目</span><div class="grid4">' +
+    cats.map(c => '<button class="chip ' + (f.category === c ? 'on' : '') + '" data-lvmcat="' + esc(c) + '">' + esc(c) + '</button>').join('') + '</div></div>' +
+    '<div class="card"><div class="field"><label for="ldate2" class="s13 sub">日付</label><input id="ldate2" type="date" value="' + esc(f.date) + '"></div>' +
+    '<div class="field"><label for="lmemo" class="s13 sub">メモ（任意）</label><input id="lmemo" value="' + esc(f.memo) + '" placeholder="例：スーパー"></div></div>' +
+    '<div class="col" style="gap:8px"><span class="s13 b">払ったお金</span><div class="seg">' +
+    ['c', 'k', 'm'].map(p => '<button data-lvmpayer="' + p + '" class="' + (f.payer === p ? 'on' : '') + '">' + (p === 'c' ? '共通口座' : nm(p) + 'が立て替え') + '</button>').join('') + '</div></div>' +
+    '</div><div class="foot"><button class="btn ' + (ok ? 'primary' : 'disabled') + '" data-lv="saveManual" ' + (ok ? '' : 'disabled') + '>保存する</button></div>' + tabs('lvHome') + '</div>';
+  const a = $app.querySelector('#lamt');
+  a.addEventListener('input', () => {
+    f.amount = a.value.replace(/[^\d]/g, ''); f.dirty = true;
+    const ok2 = Number(f.amount) > 0 && f.category, btn = $app.querySelector('[data-lv=saveManual]');
+    btn.disabled = !ok2; btn.className = 'btn ' + (ok2 ? 'primary' : 'disabled');
+  });
+  $app.querySelector('#ldate2').addEventListener('change', e => { f.date = e.target.value; });
+  $app.querySelector('#lmemo').addEventListener('change', e => { f.memo = e.target.value; });
+}
+
+/** 保存の前に、買い物リストに似た品があれば「買ったにしますか？」と聞く */
+function shopMatches(items) {
+  const list = (S.shop && S.shop.items) || cacheGet('shop') && cacheGet('shop').items || [];
+  const norm = s => String(s || '').normalize('NFKC').toLowerCase().replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60)).replace(/[\s×x\d]+/g, '');
+  const names = items.map(i => norm(i.name)).filter(Boolean);
+  return list.filter(s => !s.done).filter(s => { const n = norm(s.name); return n.length >= 1 && names.some(x => x.indexOf(n) >= 0 || (x.length >= 2 && n.indexOf(x) >= 0)); });
+}
+async function lvSaveEntry(entry) {
+  const m = feat('shop') ? shopMatches(entry.items) : [];
+  if (m.length) {
+    const d = dialog('<div class="b s15">買い物リストの物を買いましたか？</div><div class="s12 sub">チェックした物を「買った」にします</div>' +
+      m.map(s => '<label class="row" style="gap:10px;font-size:15px"><input type="checkbox" checked data-sm="' + esc(s.id) + '" style="width:20px;height:20px">' + esc(s.name) + '</label>').join('') +
+      '<button class="btn sm primary" id="yes">保存する</button><button class="btn sm ghost" id="no">リストはそのままで保存</button>');
+    d.querySelector('#yes').onclick = () => { const ids = [...d.querySelectorAll('[data-sm]:checked')].map(x => x.dataset.sm); closeDialog(); doLvSave(entry, ids); };
+    d.querySelector('#no').onclick = () => { closeDialog(); doLvSave(entry, []); };
+    return;
+  }
+  doLvSave(entry, []);
+}
+async function doLvSave(entry, shopIds) {
+  loading('保存しています');
+  try {
+    await api('lvSave', { entry });
+    if (shopIds.length) { try { S.shop = await api('shopDone', { ids: shopIds, done: true }); cacheSet('shop', S.shop); } catch (e) {} }
+    closeDialog(); toast(shopIds.length ? '保存して、買い物リストを' + shopIds.length + '件チェックしました' : '保存しました');
+    S.lvDraft = null; S.lvManual = null;
+    go(entry.id ? S.lvBack || 'lvHome' : 'lvHome');
+  } catch (e) {
+    const dd = dialog('<div class="b s15">保存できませんでした</div><div class="s12 sub" style="line-height:1.6">' + (String(e.message) === 'network' ? '電波の良い場所でもう一度お試しください。' : esc(errMsg(e))) + '入力した内容はそのまま残っています。</div>' +
+      '<button class="btn sm primary" id="retry">もう一度保存</button><button class="btn sm ghost" id="closeD">閉じる</button>');
+    dd.querySelector('#retry').onclick = () => doLvSave(entry, shopIds);
+    dd.querySelector('#closeD').onclick = closeDialog;
+  }
+}
+
+/* ---------- 生活費：設定 ---------- */
+async function renderLvSettings() {
+  S.screen = 'lvSettings'; enterSub(); lsSet('fb_space', 'lv');
+  if (!S.lvCfg) S.lvCfg = cacheGet('lvCfg');
+  S.lvIncMonth = S.lvIncMonth || thisMonth();
+  if (S.lvCfg && S.lvInc) drawLvSettings(); else $app.innerHTML = '<div class="screen"><div class="center"><div class="spin"></div></div>' + tabs('lvSettings') + '</div>';
+  try {
+    const [cfg, mo] = await Promise.all([api('lvConfig'), api('lvMonth', { month: S.lvIncMonth })]);
+    S.lvCfg = cfg; S.lvInc = mo; cacheSet('lvCfg', cfg);
+    if (S.screen === 'lvSettings') drawLvSettings();
+  } catch (e) { toast(errMsg(e)); }
+}
+function drawLvSettings() {
+  const c = S.lvCfg, mo = S.lvInc, mine = mo.income.mine || { salary: '', bonus: '' };
+  const h = t => '<h2 class="s12 sub" style="margin:8px 0 0;font-weight:500">' + t + '</h2>';
+  $app.innerHTML = '<div class="screen"><div class="body" style="gap:10px"><h1 style="margin:0 0 4px;font-size:20px">生活費の設定</h1>' +
+    '<div class="between" style="margin-top:4px"><h2 class="s12 sub" style="margin:0;font-weight:500">自分の手取り（' + nm(S.me) + 'だけに見えます）</h2>' +
+    '<span class="row" style="gap:2px"><button class="icon-btn" style="width:32px;height:32px" data-lv="incPrev" aria-label="前の月">' + ICON.prev + '</button><span class="s13">' + monthLabel(S.lvIncMonth) + '</span>' +
+    '<button class="icon-btn" style="width:32px;height:32px" data-lv="incNext" aria-label="次の月">' + ICON.next + '</button></span></div>' +
+    '<div class="card"><div class="field"><label for="isal">給料（手取り）</label><input id="isal" inputmode="numeric" value="' + esc(mine.salary) + '" placeholder="給料日に入れる"></div>' +
+    '<div class="field"><label for="ibon">ボーナス（手取り）</label><input id="ibon" inputmode="numeric" value="' + esc(mine.bonus || '') + '" placeholder="ない月は空"></div></div>' +
+    '<span class="s11 sub" style="padding:0 4px">その月の生活費の比率に使います。相手の画面には「入力済み」とだけ出て、金額は出ません。比率と、それぞれが入れる額は2人とも見えます。<br>' +
+    '入力済み：' + nm('k') + (mo.income.entered.k ? ' ✓' : ' まだ') + '・' + nm('m') + (mo.income.entered.m ? ' ✓' : ' まだ') + '</span>' +
+    h('毎月2人で入れる合計') + '<div class="card"><div class="field"><label for="ltot">合計（今月から反映）</label><input id="ltot" inputmode="numeric" value="' + c.total + '"></div></div>' +
+    '<div class="between" style="margin-top:8px"><h2 class="s12 sub" style="margin:0;font-weight:500">費目と月の予算（空なら予算なし）</h2><button data-lv="addCat" style="height:32px;padding:0 12px;border:1px solid var(--k);border-radius:16px;background:var(--card);color:var(--k);font-size:12px">＋ 追加</button></div>' +
+    '<div class="card">' + c.categories.map((n, i) => '<div class="field" style="padding:6px 8px 6px 16px;gap:6px"><span style="flex:1;min-width:0">' + esc(n) + '</span>' +
+      '<input data-lvbud="' + esc(n) + '" inputmode="numeric" value="' + (c.catBudgets[n] || '') + '" placeholder="予算" style="width:84px;flex:none">' +
+      '<button class="icon-btn" style="width:32px;height:32px" aria-label="上へ" data-lvcup="' + i + '">' + ICON.up + '</button>' +
+      '<button class="icon-btn" style="width:32px;height:32px" aria-label="下へ" data-lvcdown="' + i + '">' + ICON.down + '</button>' +
+      '<button style="border:none;background:none;color:var(--sub);font-size:12px;height:32px" data-lvcedit="' + i + '">編集</button></div>').join('') + '</div>' +
+    '<div class="between" style="margin-top:8px"><h2 class="s12 sub" style="margin:0;font-weight:500">固定費（毎月自動で明細に入る）</h2><button data-lv="addFixed" style="height:32px;padding:0 12px;border:1px solid var(--k);border-radius:16px;background:var(--card);color:var(--k);font-size:12px">＋ 追加</button></div>' +
+    (c.fixed.length ? '<div class="card">' + c.fixed.map(f => '<button class="field" data-lvfixed="' + esc(f.id) + '" style="width:100%;background:none;border-left:none;border-right:none;border-top:none;text-align:left">' +
+      '<span class="col" style="gap:1px"><span>' + esc(f.name) + '</span><span class="s11 sub">毎月' + f.day + '日・' + esc(f.category) + '</span></span><span class="b">' + (f.variable ? '<span class="s12 sub" style="font-weight:400">毎月変わる</span>' : yen(f.amount)) + '</span></button>').join('') + '</div>'
+      : '<div class="card pad s12 sub">ローン・通信・保険・サブスクなど。電気やガスのように毎月変わるものは「金額待ち」で入ります</div>') +
+    '</div>' + tabs('lvSettings') + '</div>';
+  const saveInc = async () => {
+    const salary = $app.querySelector('#isal').value.replace(/[^\d]/g, ''), bonus = $app.querySelector('#ibon').value.replace(/[^\d]/g, '');
+    if (salary === '') return;
+    try { S.lvInc = await api('lvIncome', { month: S.lvIncMonth, salary, bonus }); cacheSet('lv_' + S.lvIncMonth, S.lvInc); if (S.lvIncMonth === thisMonth()) S.lv = S.lvInc; toast('手取りを保存しました（' + nm('k') + ' ' + S.lvInc.contrib.ratio.k + '%・' + nm('m') + ' ' + S.lvInc.contrib.ratio.m + '%' + (S.lvInc.contrib.provisional ? '・仮' : '') + '）'); drawLvSettings(); }
+    catch (e) { toast(errMsg(e)); }
+  };
+  $app.querySelector('#isal').addEventListener('change', saveInc);
+  $app.querySelector('#ibon').addEventListener('change', saveInc);
+  $app.querySelector('#ltot').addEventListener('change', async e => {
+    try { S.lvCfg = await api('lvTotal', { amount: e.target.value.replace(/[^\d]/g, '') }); cacheSet('lvCfg', S.lvCfg); toast('合計を変えました（今月から）'); drawLvSettings(); } catch (er) { toast(errMsg(er)); }
+  });
+  $app.querySelectorAll('[data-lvbud]').forEach(inp => inp.addEventListener('change', async () => {
+    try { S.lvCfg = await api('lvCatBudget', { cat: inp.dataset.lvbud, amount: inp.value.replace(/[^\d]/g, '') }); cacheSet('lvCfg', S.lvCfg); toast('予算を保存しました'); } catch (er) { toast(errMsg(er)); }
+  }));
+}
+async function lvSaveCats(list, renames) {
+  try { S.lvCfg = await api('lvCats', { names: list, renames: renames || {} }); cacheSet('lvCfg', S.lvCfg); drawLvSettings(); } catch (e) { toast(errMsg(e)); }
+}
+function lvEditCat(i) {
+  const cats = S.lvCfg.categories.slice(), isNew = i < 0;
+  const d = dialog('<div class="b s15">' + (isNew ? '費目を追加' : '費目を編集') + '</div><input id="cname" maxlength="12" value="' + esc(isNew ? '' : cats[i]) + '" placeholder="例：ペット" style="height:44px;border:1px solid var(--border);border-radius:12px;padding:0 12px;font-size:15px">' +
+    '<button class="btn sm primary" id="ok">保存</button>' + (isNew ? '' : '<button class="btn sm danger" id="rm">この費目を消す</button>') + '<button class="btn sm ghost" id="no">やめる</button>');
+  d.querySelector('#no').onclick = closeDialog;
+  d.querySelector('#ok').onclick = () => { const v = d.querySelector('#cname').value.trim(); if (!v) return; const rn = {}; if (isNew) cats.push(v); else { if (cats[i] !== v) rn[cats[i]] = v; cats[i] = v; } closeDialog(); lvSaveCats(cats, rn); };
+  if (!isNew) d.querySelector('#rm').onclick = () => { if (cats.length < 2) return; cats.splice(i, 1); closeDialog(); lvSaveCats(cats, {}); };
+}
+function lvEditFixed(f) {
+  const cats = S.lvCfg.categories, isNew = !f;
+  f = f || { name: '', category: cats[0], amount: '', day: 27, variable: false };
+  const d = dialog('<div class="b s15">' + (isNew ? '固定費を追加' : '固定費を直す') + '</div>' +
+    '<input id="fname" maxlength="40" value="' + esc(f.name) + '" placeholder="名前（例：住宅ローン）" style="height:44px;border:1px solid var(--border);border-radius:12px;padding:0 12px;font-size:15px">' +
+    '<select id="fcat" style="height:44px;border:1px solid var(--border);border-radius:12px;padding:0 10px;font-size:15px;background:var(--card);color:var(--ink)">' + cats.map(c => '<option' + (c === f.category ? ' selected' : '') + '>' + esc(c) + '</option>').join('') + '</select>' +
+    '<label class="row" style="gap:8px;font-size:14px"><input type="checkbox" id="fvar"' + (f.variable ? ' checked' : '') + ' style="width:20px;height:20px">毎月金額が変わる（電気・ガス・水道など）</label>' +
+    '<input id="famt" inputmode="numeric" value="' + esc(f.amount == null ? '' : f.amount) + '" placeholder="金額" style="height:44px;border:1px solid var(--border);border-radius:12px;padding:0 12px;font-size:15px">' +
+    '<label class="row" style="gap:8px;font-size:14px">毎月 <input id="fday" inputmode="numeric" value="' + f.day + '" style="width:60px;height:40px;border:1px solid var(--border);border-radius:10px;padding:0 8px;font-size:15px"> 日（1〜28）</label>' +
+    '<button class="btn sm primary" id="ok">保存</button>' + (isNew ? '' : '<button class="btn sm danger" id="rm">この固定費を消す</button>') + '<button class="btn sm ghost" id="no">やめる</button>');
+  const sync = () => { d.querySelector('#famt').style.display = d.querySelector('#fvar').checked ? 'none' : ''; };
+  d.querySelector('#fvar').onchange = sync; sync();
+  d.querySelector('#no').onclick = closeDialog;
+  d.querySelector('#ok').onclick = async () => {
+    const body = { id: f.id, name: d.querySelector('#fname').value, category: d.querySelector('#fcat').value, variable: d.querySelector('#fvar').checked, amount: d.querySelector('#famt').value.replace(/[^\d]/g, ''), day: d.querySelector('#fday').value };
+    closeDialog();
+    try { S.lvCfg = await api('lvFixedSave', { fixed: body }); cacheSet('lvCfg', S.lvCfg); toast('固定費を保存しました。今月分は次に開いたときに入ります'); drawLvSettings(); } catch (e) { toast(errMsg(e)); }
+  };
+  if (!isNew) d.querySelector('#rm').onclick = async () => { closeDialog(); try { S.lvCfg = await api('lvFixedDelete', { id: f.id }); cacheSet('lvCfg', S.lvCfg); toast('消しました（入っている明細はそのまま）'); drawLvSettings(); } catch (e) { toast(errMsg(e)); } };
+}
+
+/* ---------- 生活費のクリック ---------- */
+function lvClick(ds, t) {
+  if (ds.lventry) return openLvEntry(ds.lventry, S.screen === 'lvResult' ? 'lvResult' : 'lvHome');
+  if (ds.lvpick) return pickCategory(lvCats(), c => { S.lvDraft.items[Number(ds.lvpick)].category = c; S.lvDraft.dirty = true; renderLvReceipt(); });
+  if (ds.lvdel) { S.lvDraft.items.splice(Number(ds.lvdel), 1); S.lvDraft.dirty = true; return renderLvReceipt(); }
+  if (ds.lvpayer) { S.lvDraft.payer = ds.lvpayer; S.lvDraft.dirty = true; return renderLvReceipt(); }
+  if (ds.lvsign) { S.lvManual.sign = Number(ds.lvsign); return renderLvManual(); }
+  if (ds.lvmcat) { S.lvManual.category = ds.lvmcat; S.lvManual.dirty = true; return renderLvManual(); }
+  if (ds.lvmpayer) { S.lvManual.payer = ds.lvmpayer; return renderLvManual(); }
+  if (ds.lvcat) { S.lvTrendCat = ds.lvcat; return drawLvResult(); }
+  if (ds.lvcup || ds.lvcdown) { const i = Number(ds.lvcup || ds.lvcdown), j = ds.lvcup ? i - 1 : i + 1, c = S.lvCfg.categories.slice(); if (j < 0 || j >= c.length) return; const x = c[i]; c[i] = c[j]; c[j] = x; return lvSaveCats(c, {}); }
+  if (ds.lvcedit) return lvEditCat(Number(ds.lvcedit));
+  if (ds.lvfixed) return lvEditFixed(S.lvCfg.fixed.filter(f => f.id === ds.lvfixed)[0]);
+  switch (ds.lv) {
+    case 'capture': return lvCapture();
+    case 'manual': return openLvManual();
+    case 'paid': return api('lvMark', { month: S.lv.month, key: 'paid_' + S.me, value: true }).then(d => { S.lv = d; cacheSet('lv_' + d.month, d); toast('入金済みにしました'); drawLvHome(); }).catch(e => toast(errMsg(e)));
+    case 'settle': return api('lvMark', { month: S.lvR.month, key: 'settled', value: true }).then(d => { S.lvR = d; cacheSet('lv_' + d.month, d); toast('精算済みにしました'); drawLvResult(); }).catch(e => toast(errMsg(e)));
+    case 'prev': S.lvMonth = shiftMonth(S.lvMonth, -1); return renderLvResult();
+    case 'next': if (S.lvMonth < thisMonth()) { S.lvMonth = shiftMonth(S.lvMonth, 1); renderLvResult(); } return;
+    case 'trendAll': S.lvTrendCat = ''; return drawLvResult();
+    case 'share': { const text = lvShareText(S.lvR); if (navigator.share) navigator.share({ text }).catch(() => {}); else navigator.clipboard.writeText(text).then(() => toast('コピーしました')); return; }
+    case 'surplus': return openSurplus(S.lvR);
+    case 'del': {
+      const d = dialog('<div class="b s15">この明細を削除しますか？</div><button class="btn sm" style="background:var(--red);color:#fff" id="yes">削除する</button><button class="btn sm ghost" id="no">やめる</button>');
+      d.querySelector('#no').onclick = closeDialog;
+      d.querySelector('#yes').onclick = async () => { loading('削除しています'); try { await api('lvDelete', { id: S.lvEntry.id }); closeDialog(); toast('削除しました'); go(S.lvBack || 'lvHome'); } catch (e) { closeDialog(); toast(errMsg(e)); } };
+      return;
+    }
+    case 'edit': { const e = S.lvEntry; S.lvDraft = { id: e.id, store: e.store, date: e.date, total: 0, payer: e.payer, pending: e.pending, items: e.items.map(i => ({ name: i.name, category: i.category, amount: i.amount })), dirty: false }; return go('lvReceipt'); }
+    case 'addItem': S.lvDraft.items.push({ name: '', category: lvCats()[0], amount: 0 }); S.lvDraft.dirty = true; return renderLvReceipt();
+    case 'save': { const d = S.lvDraft; return lvSaveEntry({ id: d.id, date: d.date, store: d.store, payer: d.payer || 'c', items: d.items.map(i => ({ name: i.name, category: i.category, amount: i.amount })) }); }
+    case 'saveManual': { const f = S.lvManual, amt = Math.round(Number(f.amount) || 0) * f.sign; return lvSaveEntry({ date: f.date, store: f.memo, memo: f.memo, payer: f.payer, items: [{ name: f.memo || f.category, category: f.category, amount: amt }] }); }
+    case 'incPrev': S.lvIncMonth = shiftMonth(S.lvIncMonth, -1); return renderLvSettings();
+    case 'incNext': S.lvIncMonth = shiftMonth(S.lvIncMonth, 1); return renderLvSettings();
+    case 'addCat': return lvEditCat(-1);
+    case 'addFixed': return lvEditFixed(null);
+  }
+}
+
+/* ---------- 余りを貯金に振り分ける ---------- */
+async function openSurplus(d) {
+  let g = S.goals || cacheGet('goals');
+  try { g = await api('goals'); S.goals = g; cacheSet('goals', g); } catch (e) {}
+  const list = (g && g.goals || []).filter(x => !x.done);
+  if (!list.length) { toast('先に貯金の目標を作ってください'); return; }
+  const dd = dialog('<div class="b s15">' + monthLabel(d.month) + 'の余り ' + yen(d.surplus) + '</div><div class="s12 sub">目標ごとに入れる額を決めてください（合計は余りまで）</div>' +
+    list.map(x => '<label class="between" style="gap:8px;font-size:14px"><span>' + esc(x.name) + (x.mode === 'surplus' ? ' <span class="s11 sub">余りを入れる目標</span>' : '') + '</span><input data-ga="' + esc(x.id) + '" inputmode="numeric" placeholder="0" style="width:100px;height:40px;border:1px solid var(--border);border-radius:10px;padding:0 8px;font-size:15px;text-align:right"></label>').join('') +
+    '<button class="btn sm primary" id="ok">振り分ける</button><button class="btn sm ghost" id="skip">今月は入れない</button><button class="btn sm ghost" id="no">あとで</button>');
+  const first = list.filter(x => x.mode === 'surplus')[0] || list[0];
+  const fi = dd.querySelector('[data-ga="' + first.id + '"]'); if (fi) fi.value = d.surplus;
+  dd.querySelector('#no').onclick = closeDialog;
+  dd.querySelector('#skip').onclick = async () => { closeDialog(); try { S.lvR = await api('lvMark', { month: d.month, key: 'surplus_skip', value: true }); drawLvResult(); } catch (e) { toast(errMsg(e)); } };
+  dd.querySelector('#ok').onclick = async () => {
+    const alloc = {}; let sum = 0;
+    dd.querySelectorAll('[data-ga]').forEach(i => { const v = Number(i.value.replace(/[^\d]/g, '')) || 0; if (v > 0) { alloc[i.dataset.ga] = v; sum += v; } });
+    if (!sum) return; if (sum > d.surplus) { toast('余りより多くなっています'); return; }
+    closeDialog(); loading('保存しています');
+    try { S.lvR = await api('goalSurplus', { month: d.month, alloc }); cacheSet('lv_' + d.month, S.lvR); closeDialog(); toast('貯金に ' + yen(sum) + ' 入れました'); drawLvResult(); } catch (e) { closeDialog(); toast(errMsg(e)); }
+  };
+}
+
+/* ==========================================================
+   買い物リスト
+   ========================================================== */
+async function renderShop() {
+  S.screen = 'shop'; enterSub(); lsSet('fb_space', 'shop');
+  if (!S.shop) S.shop = cacheGet('shop');
+  if (S.shop) drawShop(); else $app.innerHTML = '<div class="screen"><div class="center"><div class="spin"></div></div>' + tabs('shop') + '</div>';
+  try { const d = await api('shop'); if (shopPending) return; S.shop = d; cacheSet('shop', d); if (S.screen === 'shop' && !mvDrag) drawShop(); }
+  catch (e) { if (!S.token) return renderNotRegistered(); toast(errMsg(e)); }
+}
+function drawShop() {
+  const items = S.shop.items, todo = items.filter(i => !i.done), done = items.filter(i => i.done);
+  const row = i => '<div class="li mvrow" role="button" tabindex="0" data-shopitem="' + esc(i.id) + '" style="cursor:pointer;' + (i.done || mvSaving(i.id) ? 'opacity:.55;' : '') + '">' +
+    '<button class="mvcheck" data-shopcheck="' + esc(i.id) + '" aria-label="' + esc(i.name) + 'を' + (i.done ? 'まだにする' : '買ったにする') + '" style="' + (i.done ? 'background:var(--k);border-color:var(--k)' : '') + '">' + (i.done ? ICON_CHECK : '') + '</button>' +
+    '<div style="flex:1;display:flex;flex-direction:column;gap:2px;min-width:0"><span style="font-size:15px;font-weight:500;' + (i.done ? 'text-decoration:line-through' : '') + '">' + esc(i.name) + '</span>' +
+    '<span class="s11 sub">' + esc([i.note, mvSaving(i.id) ? '保存中…' : '入力 ' + nm(i.by)].filter(Boolean).join('・')) + '</span></div></div>';
+  $app.innerHTML = '<div class="screen"><div class="body">' +
+    '<div class="col" style="gap:2px;min-height:44px;justify-content:center"><span class="s12 sub">2人で共有</span><h1 style="margin:0;font-size:20px">買い物リスト</h1></div>' +
+    '<div class="row" style="gap:8px"><input id="shopNew" maxlength="40" placeholder="買う物を入れる（例：牛乳）" style="flex:1;height:46px;border:1px solid var(--border);border-radius:12px;padding:0 12px;font-size:15px;background:var(--card);min-width:0">' +
+    '<button class="btn sm primary" data-shop="add" style="width:72px;height:46px">追加</button></div>' +
+    '<span class="s11 sub" style="padding:0 4px">左の○で買ったに。長押しで並べ替え。生活費のレシートを読み取ると、似た物を「買った」にできます</span>' +
+    (todo.length ? '<div class="card list"><div class="mvgrp" data-grp="shop|todo" data-kind="shop">' + todo.map(row).join('') + '</div></div>' : '<div class="card pad sub s13" style="text-align:center">買う物はありません</div>') +
+    (done.length ? '<div class="between"><h2 class="h2" style="font-size:14px">買った物 ' + done.length + '件</h2><button data-shop="clear" style="border:none;background:none;color:var(--k);font-size:13px">片付ける</button></div>' +
+      '<div class="card list">' + done.map(row).join('') + '</div>' : '') +
+    '</div>' + tabs('shop') + '</div>';
+  const inp = $app.querySelector('#shopNew');
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); shopAdd(); } });
+  bindDrag();
+}
+let shopPending = 0;
+function shopSend(name, payload, label, onOk) {
+  shopPending++;
+  mvChain = mvChain.then(() => api(name, payload)).then(d => {
+    shopPending--; if (onOk) onOk(d);
+    if (!shopPending) { S.shop = d; cacheSet('shop', d); if (S.screen === 'shop' && !mvDrag) drawShop(); }
+  }, e => {
+    shopPending--;
+    const dd = dialog('<div class="b s15">保存できませんでした</div><div class="s12 sub">' + esc(label) + '<br>' + esc(errMsg(e)) + '</div><button class="btn sm primary" id="retry">もう一度送る</button><button class="btn sm ghost" id="closeD">やめる</button>');
+    dd.querySelector('#retry').onclick = () => { closeDialog(); shopSend(name, payload, label, onOk); };
+    dd.querySelector('#closeD').onclick = () => { closeDialog(); api('shop').then(d => { S.shop = d; cacheSet('shop', d); if (S.screen === 'shop') drawShop(); }); };
+  });
+}
+function shopResort() { S.shop.items.sort((a, b) => ((a.done) - (b.done)) || ((a.k || 0) - (b.k || 0))); cacheSet('shop', S.shop); }
+function shopAdd() {
+  const inp = $app.querySelector('#shopNew'); const name = inp.value.trim(); if (!name) return;
+  const tmp = mvTmpId(), k = S.shop.items.reduce((m, x) => Math.max(m, x.k || 0), 0) + 1;
+  S.shop.items.push({ id: tmp, name, note: '', by: S.me, done: false, k }); shopResort(); drawShop();
+  setTimeout(() => { const i = $app.querySelector('#shopNew'); if (i) i.focus(); }, 0);
+  shopSend('shopSave', { item: { name } }, '「' + name + '」の追加', d => { const it = S.shop.items.filter(x => x.id === tmp)[0]; if (it && d.savedId) it.id = d.savedId; });
+}
+function shopEdit(id) {
+  const it = S.shop.items.filter(x => x.id === id)[0]; if (!it) return;
+  const d = dialog('<div class="b s15">買う物を直す</div><input id="sname" maxlength="40" value="' + esc(it.name) + '" style="height:44px;border:1px solid var(--border);border-radius:12px;padding:0 12px;font-size:15px">' +
+    '<input id="snote" maxlength="60" value="' + esc(it.note) + '" placeholder="メモ（例：2本・安い方）" style="height:44px;border:1px solid var(--border);border-radius:12px;padding:0 12px;font-size:15px">' +
+    '<button class="btn sm primary" id="ok">保存</button><button class="btn sm danger" id="rm">リストから消す</button><button class="btn sm ghost" id="no">やめる</button>');
+  d.querySelector('#no').onclick = closeDialog;
+  d.querySelector('#ok').onclick = () => { const name = d.querySelector('#sname').value.trim(), note = d.querySelector('#snote').value.trim(); if (!name) return; closeDialog(); it.name = name; it.note = note; drawShop(); shopSend('shopSave', { item: { id, name, note } }, '「' + name + '」の修正'); };
+  d.querySelector('#rm').onclick = () => { closeDialog(); S.shop.items = S.shop.items.filter(x => x.id !== id); drawShop(); shopSend('shopDelete', { ids: [id] }, '「' + it.name + '」の削除'); };
+}
+function shopClick(ds) {
+  if (ds.shopcheck) {
+    const it = S.shop.items.filter(x => x.id === ds.shopcheck)[0]; if (!it || mvSaving(it.id)) return;
+    it.done = !it.done; shopResort(); drawShop();
+    return shopSend('shopDone', { ids: [it.id], done: it.done }, '「' + it.name + '」のチェック');
+  }
+  if (ds.shopitem) { if (mvSaving(ds.shopitem)) return; return shopEdit(ds.shopitem); }
+  if (ds.shop === 'add') return shopAdd();
+  if (ds.shop === 'clear') {
+    const ids = S.shop.items.filter(i => i.done).map(i => i.id);
+    S.shop.items = S.shop.items.filter(i => !i.done); drawShop();
+    return shopSend('shopDelete', { ids }, '買った物の片付け');
+  }
+}
+
+/* ==========================================================
+   貯金の目標
+   ========================================================== */
+async function renderGoals() {
+  S.screen = 'goals'; enterSub(); lsSet('fb_space', 'goal');
+  if (!S.goals) S.goals = cacheGet('goals');
+  if (S.goals) drawGoals(); else $app.innerHTML = '<div class="screen"><div class="center"><div class="spin"></div></div>' + tabs('goals') + '</div>';
+  try { S.goals = await api('goals'); cacheSet('goals', S.goals); if (S.screen === 'goals') drawGoals(); }
+  catch (e) { if (!S.token) return renderNotRegistered(); toast(errMsg(e)); }
+}
+function goalModeText(g) {
+  if (g.mode === 'surplus') return '生活費の余りを入れる';
+  return '毎月 ' + yen(g.monthly) + '（' + (g.source === 'in' ? '30万円の中から' : '30万円とは別に') + '）';
+}
+function drawGoals() {
+  const gs = S.goals.goals, total = gs.reduce((s, g) => s + g.saved, 0);
+  $app.innerHTML = '<div class="screen"><div class="body">' +
+    '<div class="col" style="gap:2px;min-height:44px;justify-content:center"><span class="s12 sub">記録だけ（お金は動かしません）</span><h1 style="margin:0;font-size:20px">貯金の目標</h1></div>' +
+    '<div class="hero"><span class="s12 sub">貯まった額の合計</span><span style="font-size:32px;font-weight:700">' + yen(total) + '</span></div>' +
+    '<div class="between"><h2 class="h2">目標</h2><button data-goal="add" style="height:32px;padding:0 12px;border:1px solid var(--k);border-radius:16px;background:var(--card);color:var(--k);font-size:12px">＋ 目標を作る</button></div>' +
+    (gs.length ? gs.map(g => '<button class="card pad col" data-goalid="' + esc(g.id) + '" style="gap:6px;border:none;text-align:left;width:100%;color:var(--ink)">' +
+      '<div class="between"><span class="b s15">' + esc(g.name) + '</span>' + (g.done ? '<span class="s12" style="color:var(--k);font-weight:700">達成</span>' : '<span class="s12 sub">' + (g.target ? Math.floor(g.saved / g.target * 100) + '%' : '') + '</span>') + '</div>' +
+      '<div class="row" style="align-items:baseline;gap:6px"><span style="font-size:22px;font-weight:700">' + yen(g.saved) + '</span>' + (g.target ? '<span class="s12 sub">/ ' + yen(g.target) + '</span>' : '') + '</div>' +
+      (g.target ? '<div class="pbar"><div style="width:' + pct(g.saved, g.target) + '%;background:var(--k)"></div></div>' : '') +
+      '<span class="s11 sub">' + goalModeText(g) + (g.due ? '・' + monthLabel(g.due) + 'まで' : '') + '</span></button>').join('')
+      : '<div class="card pad sub s13" style="text-align:center;line-height:1.7">目標はまだありません。<br>旅行・家電など、目標ごとに作れます</div>') +
+    '</div>' + tabs('goals') + '</div>';
+}
+function renderGoalDetail() {
+  S.screen = 'goalDetail'; enterSub();
+  const g = S.goals.goals.filter(x => x.id === S.goalId)[0]; if (!g) return go('goals');
+  const kind = { monthly: '毎月の積立', surplus: '余り', manual: '足した', withdraw: '取り崩し' };
+  $app.innerHTML = '<div class="screen">' + bar(g.name, 'goals') + '<div class="body">' +
+    '<div class="card pad col" style="gap:6px"><div class="row" style="align-items:baseline;gap:6px"><span style="font-size:26px;font-weight:700">' + yen(g.saved) + '</span>' + (g.target ? '<span class="s13 sub">/ ' + yen(g.target) + '</span>' : '') + '</div>' +
+    (g.target ? '<div class="pbar"><div style="width:' + pct(g.saved, g.target) + '%;background:var(--k)"></div></div>' : '') +
+    '<span class="s12 sub">' + goalModeText(g) + (g.due ? '・' + monthLabel(g.due) + 'まで' : '') + '</span>' +
+    '<button data-goal="edit" style="align-self:flex-start;height:30px;padding:0 12px;border:1px solid var(--border);border-radius:15px;background:var(--card);font-size:12px">目標を直す</button></div>' +
+    '<div class="grid2"><button class="btn sm primary" data-goal="plus">足す</button><button class="btn sm ghost" data-goal="minus">取り崩す</button></div>' +
+    '<h2 class="h2">記録</h2>' + (g.moves.length ? '<div class="card">' + g.moves.map(m => '<div class="field"><span class="col" style="gap:1px"><span>' + kind[m.kind] + (m.memo && m.kind !== 'monthly' ? '・' + esc(m.memo) : '') + '</span><span class="s11 sub">' + esc(m.createdAt.slice(0, 10)) + (m.by !== 'auto' ? '・' + esc(nm(m.by)) : '') + '</span></span>' +
+      '<span class="row" style="gap:8px"><b class="' + (m.amount < 0 ? 'tred' : '') + '">' + (m.amount > 0 ? '+' : '') + yen(m.amount) + '</b><button class="x" aria-label="この記録を消す" data-goalmv="' + esc(m.id) + '">' + ICON.x + '</button></span></div>').join('') + '</div>'
+      : '<div class="card pad sub s13" style="text-align:center">まだ記録はありません</div>') +
+    '</div>' + tabs('goals') + '</div>';
+}
+function openGoalEdit(g) {
+  S.goalForm = g ? { id: g.id, name: g.name, target: g.target || '', due: g.due, mode: g.mode, monthly: g.monthly || '', source: g.source, dirty: false }
+    : { id: '', name: '', target: '', due: '', mode: 'monthly', monthly: '', source: 'out', dirty: false };
+  go('goalEdit');
+}
+function renderGoalEdit() {
+  S.screen = 'goalEdit'; enterSub();
+  const f = S.goalForm;
+  $app.innerHTML = '<div class="screen">' + bar(f.id ? '目標を直す' : '目標を作る', f.id ? 'goalDetail' : 'goals') + '<div class="body">' +
+    '<div class="card"><div class="field"><label for="gname" class="s13 sub" style="flex-shrink:0">名前</label><input id="gname" maxlength="30" value="' + esc(f.name) + '" placeholder="例：旅行"></div>' +
+    '<div class="field"><label for="gtarget" class="s13 sub" style="flex-shrink:0">目標額</label><input id="gtarget" inputmode="numeric" value="' + esc(f.target) + '" placeholder="空でもOK"></div>' +
+    '<div class="field"><label for="gdue" class="s13 sub" style="flex-shrink:0">いつまでに</label><input id="gdue" type="month" value="' + esc(f.due) + '"></div></div>' +
+    '<div class="col" style="gap:8px"><span class="s13 b">積み立て方</span><div class="seg" style="grid-template-columns:repeat(2,minmax(0,1fr))">' +
+    '<button data-gmode="monthly" class="' + (f.mode === 'monthly' ? 'on' : '') + '">毎月決まった額</button><button data-gmode="surplus" class="' + (f.mode === 'surplus' ? 'on' : '') + '">生活費の余り</button></div></div>' +
+    (f.mode === 'monthly' ? '<div class="card"><div class="field"><label for="gmon" class="s13 sub" style="flex-shrink:0">毎月</label><input id="gmon" inputmode="numeric" value="' + esc(f.monthly) + '" placeholder="例：20000"></div></div>' +
+      '<div class="col" style="gap:8px"><span class="s13 b">どこから？</span><div class="seg" style="grid-template-columns:repeat(2,minmax(0,1fr))">' +
+      '<button data-gsrc="in" class="' + (f.source === 'in' ? 'on' : '') + '">30万円の中から</button><button data-gsrc="out" class="' + (f.source === 'out' ? 'on' : '') + '">30万円とは別に</button></div>' +
+      '<span class="s11 sub" style="line-height:1.6">「30万円の中から」は、その分を生活費で使える額から先に引きます。毎月1回、自動で記録します。</span></div>'
+      : '<span class="s11 sub" style="line-height:1.6">月が終わると、生活費の月の結果に「余りを貯金に入れる」が出ます。そこで目標ごとに振り分けます。</span>') +
+    '</div><div class="foot"' + (f.id ? ' style="display:grid;grid-template-columns:1fr 2fr;gap:8px"' : '') + '>' + (f.id ? '<button class="btn sm danger" data-goal="del">削除</button>' : '') +
+    '<button class="btn ' + (f.id ? 'sm ' : '') + 'primary" data-goal="save">保存する</button></div>' + tabs('goals') + '</div>';
+  const bind = (id, key, num) => { const el = $app.querySelector('#' + id); if (el) el.addEventListener('input', e => { f[key] = num ? e.target.value.replace(/[^\d]/g, '') : e.target.value; f.dirty = true; }); };
+  bind('gname', 'name'); bind('gtarget', 'target', true); bind('gdue', 'due'); bind('gmon', 'monthly', true);
+}
+function goalAmount(sign) {
+  const g = S.goals.goals.filter(x => x.id === S.goalId)[0];
+  const d = dialog('<div class="b s15">' + (sign > 0 ? '足す' : '取り崩す') + '</div><input id="gamt" inputmode="numeric" placeholder="金額" style="height:44px;border:1px solid var(--border);border-radius:12px;padding:0 12px;font-size:15px">' +
+    '<input id="gmemo" maxlength="60" placeholder="メモ（任意）" style="height:44px;border:1px solid var(--border);border-radius:12px;padding:0 12px;font-size:15px">' +
+    '<button class="btn sm primary" id="ok">保存</button><button class="btn sm ghost" id="no">やめる</button>');
+  d.querySelector('#no').onclick = closeDialog;
+  d.querySelector('#ok').onclick = async () => {
+    const n = Number(d.querySelector('#gamt').value.replace(/[^\d]/g, '')) || 0; if (!n) return;
+    const memo = d.querySelector('#gmemo').value; closeDialog(); loading('保存しています');
+    try { S.goals = await api('goalMove', { goalId: g.id, amount: sign * n, memo }); cacheSet('goals', S.goals); closeDialog(); toast('保存しました'); renderGoalDetail(); } catch (e) { closeDialog(); toast(errMsg(e)); }
+  };
+}
+async function goalClick(ds) {
+  if (ds.goalid) { S.goalId = ds.goalid; return go('goalDetail'); }
+  if (ds.gmode) { S.goalForm.mode = ds.gmode; S.goalForm.dirty = true; return renderGoalEdit(); }
+  if (ds.gsrc) { S.goalForm.source = ds.gsrc; S.goalForm.dirty = true; return renderGoalEdit(); }
+  if (ds.goalmv) {
+    const d = dialog('<div class="b s15">この記録を消しますか？</div><button class="btn sm" style="background:var(--red);color:#fff" id="yes">消す</button><button class="btn sm ghost" id="no">やめる</button>');
+    d.querySelector('#no').onclick = closeDialog;
+    d.querySelector('#yes').onclick = async () => { closeDialog(); try { S.goals = await api('goalMoveDelete', { id: ds.goalmv }); cacheSet('goals', S.goals); renderGoalDetail(); } catch (e) { toast(errMsg(e)); } };
+    return;
+  }
+  switch (ds.goal) {
+    case 'add': return openGoalEdit(null);
+    case 'edit': return openGoalEdit(S.goals.goals.filter(x => x.id === S.goalId)[0]);
+    case 'plus': return goalAmount(1);
+    case 'minus': return goalAmount(-1);
+    case 'save': {
+      const f = S.goalForm; if (!f.name.trim()) { toast('名前を入れてください'); return; }
+      if (f.mode === 'monthly' && !f.monthly) { toast('毎月の額を入れてください'); return; }
+      loading('保存しています');
+      try { S.goals = await api('goalSave', { goal: f }); cacheSet('goals', S.goals); closeDialog(); toast('保存しました'); S.goalForm = null; go(f.id ? 'goalDetail' : 'goals'); } catch (e) { closeDialog(); toast(errMsg(e)); }
+      return;
+    }
+    case 'del': {
+      const d = dialog('<div class="b s15">この目標を削除しますか？</div><div class="s12 sub">記録も見えなくなります。</div><button class="btn sm" style="background:var(--red);color:#fff" id="yes">削除する</button><button class="btn sm ghost" id="no">やめる</button>');
+      d.querySelector('#no').onclick = closeDialog;
+      d.querySelector('#yes').onclick = async () => { closeDialog(); try { S.goals = await api('goalDelete', { id: S.goalForm.id }); cacheSet('goals', S.goals); S.goalForm = null; go('goals'); } catch (e) { toast(errMsg(e)); } };
+      return;
+    }
+  }
+}
+
 /* ---------- 新しい版の自動反映 ----------
    アプリを開いたとき・画面に戻ってきたときに新しい版が出ていないか確かめ、
    出ていれば（入力の途中でなければ）自動で読み込み直す。 */
@@ -1428,6 +2083,9 @@ setTimeout(checkVersion, 3000);
   const sp = q.get('space') || lsGet('fb_space') || 'top';
   if (sp === 'move' && moveTabOn()) go('move');
   else if (sp === 'kosai') go('home');
+  else if (sp === 'lv' && feat('lv')) go('lvHome');
+  else if (sp === 'shop' && feat('shop')) go('shop');
+  else if (sp === 'goal' && feat('goal')) go('goals');
   else renderTop();
   // 引っ越しの一覧を裏で先に読んでおく（タブを押したときにすぐ最新に近い表示を出すため）
   setTimeout(() => { if (moveTabOn() && !mvPending) api('move').then(d => { if (!mvPending) { S.move = d; cacheSet('move', d); } }).catch(() => {}); }, 1500);
