@@ -496,7 +496,11 @@ async function linkFliphome() {
   try {
     const r = await api('invite', { person: S.me, label: 'widget' });
     closeDialog();
-    location.href = 'fliphome://futaribun?code=' + encodeURIComponent(r.code) + '&api=' + encodeURIComponent(API_URL) + '&app=' + encodeURIComponent(location.origin + location.pathname);
+    const q = 'code=' + encodeURIComponent(r.code) + '&api=' + encodeURIComponent(API_URL) + '&app=' + encodeURIComponent(location.origin + location.pathname);
+    const href = 'intent://futaribun?' + q + '#Intent;scheme=fliphome;package=com.iwasaki.fliphome;end';
+    const d = dialog('<div class="b s15">fliphomeと連携</div><div class="s12 sub" style="line-height:1.6">下のボタンを押すとfliphomeが開き、「ふたりぶんと連携しました」と出れば完了です。（' + r.hours + '時間有効）</div>' +
+      '<a class="btn sm primary" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="' + esc(href) + '">fliphomeを開いて連携する</a><button class="btn sm ghost" id="no">閉じる</button>');
+    d.querySelector('#no').onclick = closeDialog;
   } catch (e) { closeDialog(); toast(errMsg(e)); }
 }
 
