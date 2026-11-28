@@ -60,6 +60,8 @@ a{color:var(--k)}
 .field:last-child{border-bottom:none}
 .field input{border:none;text-align:right;background:transparent;font-size:14px;min-width:0;flex:1;outline:none}
 .foot{background:#fff;border-top:1px solid var(--muted);padding:12px 16px calc(14px + var(--safe-b));display:flex;flex-direction:column;gap:10px;flex-shrink:0}
+/* 下にタブがあるときはボタン欄の下余白を詰める */
+.foot:has(+ nav.tabs){padding-bottom:12px}
 nav.tabs{height:calc(64px + var(--safe-b));padding-bottom:var(--safe-b);background:#fff;border-top:1px solid var(--muted);display:grid;grid-template-columns:repeat(3,minmax(0,1fr));flex-shrink:0}
 nav.tabs button{border:none;background:transparent;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11px;color:var(--sub)}
 nav.tabs button.on{color:var(--ink);font-weight:700}

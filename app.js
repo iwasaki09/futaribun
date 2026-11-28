@@ -312,7 +312,7 @@ function renderReceipt() {
     (payerOn ? payerPicker(d.payer) : '') +
     '</div><div class="foot"><div class="between s13"><span><span class="tk b">こうへい ' + yen(k) + '</span>　<span class="tm b">まあり ' + yen(m) + '</span></span>' +
     '<span class="sub">' + (done ? 'すべて振り分け済み' : '未選択 ' + left + '件') + '</span></div>' +
-    '<button class="btn ' + (done ? 'primary' : 'disabled') + '" data-act="saveDraft" ' + (done ? '' : 'disabled') + '>' + (done ? '保存する' : 'すべて振り分けると保存できます') + '</button></div></div>';
+    '<button class="btn ' + (done ? 'primary' : 'disabled') + '" data-act="saveDraft" ' + (done ? '' : 'disabled') + '>' + (done ? '保存する' : 'すべて振り分けると保存できます') + '</button></div>' + tabs('home') + '</div>';
   // 入力欄：再描画せずに値だけ反映（フォーカスが外れたら合計を更新）
   $app.querySelectorAll('input[data-f]').forEach(inp => inp.addEventListener('change', () => {
     const it = d.items[Number(inp.dataset.i)];
@@ -382,7 +382,7 @@ function renderManual() {
     '<div class="card"><div class="field"><label for="mdate" class="s13 sub">日付</label><input id="mdate" type="date" value="' + esc(f.date) + '"></div>' +
     '<div class="field"><label for="mmemo" class="s13 sub">メモ（任意）</label><input id="mmemo" value="' + esc(f.memo) + '" placeholder="例：ホテル"></div></div>' +
     (payerOn ? payerPicker(f.payer) : '') +
-    '</div><div class="foot"><button class="btn ' + (ok ? 'primary' : 'disabled') + '" data-act="saveManual" ' + (ok ? '' : 'disabled') + '>保存する</button></div></div>';
+    '</div><div class="foot"><button class="btn ' + (ok ? 'primary' : 'disabled') + '" data-act="saveManual" ' + (ok ? '' : 'disabled') + '>保存する</button></div>' + tabs('home') + '</div>';
   const a = $app.querySelector('#amt');
   a.addEventListener('input', () => { f.amount = a.value.replace(/[^\d]/g, ''); });
   a.addEventListener('change', renderManual);
@@ -525,7 +525,7 @@ function renderDetail() {
     (e.payer ? '<span class="s12 sub">払った人：' + (e.payer === 'w' ? '共通財布' : nm(e.payer)) + '</span>' : '') + '</div>' +
     '<div class="card">' + e.items.map(it => '<div class="row s13" style="gap:8px;padding:11px 14px;border-bottom:1px solid var(--line)"><span style="flex:1;min-width:0">' + esc(it.name) + '</span><span class="s11 sub">' + esc(it.category) + '</span><span style="width:64px;text-align:right">' + yen(it.amount) + '</span>' + tag(it.who) + '</div>').join('') + '</div>' +
     '<span class="s11 sub">「振り分けを直す」で読み取り直後と同じ画面が開き、誰の分・カテゴリ・品名・金額を直せます。</span></div>' +
-    '<div class="foot" style="display:grid;grid-template-columns:1fr 2fr;gap:8px"><button class="btn sm danger" data-act="delEntry">削除</button><button class="btn sm primary" data-act="editEntry">振り分けを直す</button></div></div>';
+    '<div class="foot" style="display:grid;grid-template-columns:1fr 2fr;gap:8px"><button class="btn sm danger" data-act="delEntry">削除</button><button class="btn sm primary" data-act="editEntry">振り分けを直す</button></div>' + tabs(S.backTo === 'result' ? 'result' : 'home') + '</div>';
 }
 function editEntry() {
   const e = S.entry;
@@ -695,7 +695,16 @@ document.addEventListener('click', ev => {
   const t = ev.target.closest('button,[data-go]');
   if (!t) return;
   const ds = t.dataset;
-  if (ds.go) return go(ds.go);
+  if (ds.go) {
+    if (hasUnsaved()) {
+      const dl = dialog('<div class="b s15">保存せずに移動しますか？</div><div class="s12 sub">入力した内容は消えます。</div>' +
+        '<button class="btn sm danger" id="leave">保存せずに移動する</button><button class="btn sm ghost" id="stay">入力を続ける</button>');
+      dl.querySelector('#stay').onclick = closeDialog;
+      dl.querySelector('#leave').onclick = () => { closeDialog(); S.draft = null; S.manual = null; go(ds.go); };
+      return;
+    }
+    return go(ds.go);
+  }
   if (ds.entry) return openDetail(ds.entry);
   if (ds.month) { S.month = shiftMonth(S.month, Number(ds.month)); S.monthData = null; return renderResult(); }
   if (ds.filter) { S.filter = ds.filter; return drawResult(S.monthData); }
