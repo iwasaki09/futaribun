@@ -26,6 +26,7 @@ const SHEETS = {
   lv_marks: ['month', 'key', 'value', 'by', 'updated_at'],
   lv_fixed: ['id', 'name', 'category', 'amount', 'day', 'variable', 'deleted', 'sort', 'created_at'],
   shop_items: ['id', 'name', 'note', 'by', 'created_at', 'done', 'done_at', 'sort', 'deleted'],
+  plan_img: ['idx', 'data'],
   cal_events: ['id', 'date', 'end', 'minute', 'title', 'who', 'by', 'memo', 'created_at', 'updated_at', 'deleted'],
   goals: ['id', 'name', 'target', 'due', 'mode', 'monthly', 'source', 'created_at', 'sort', 'deleted', 'start_month', 'created_by'],
   goal_moves: ['id', 'goal_id', 'month', 'amount', 'kind', 'by', 'created_at', 'memo', 'deleted']
@@ -83,6 +84,9 @@ function route_(b) {
     case 'moveBudget': auth_(b.token); return moveBumped_(() => moveBudget_(b.amount));
     case 'moveTab': auth_(b.token); return moveTab_(b.on);
     case 'moveOrder': auth_(b.token); return moveBumped_(() => moveOrder_(b.ids));
+    case 'plan': auth_(b.token); return planGet_();
+    case 'planSave': return planSave_(auth_(b.token), b.image, b.mime);
+    case 'planDelete': auth_(b.token); return planDelete_();
     case 'moveRooms': auth_(b.token); return moveBumped_(() => moveRooms_(b.names, b.renames, b.tabs));
     case 'feature': auth_(b.token); return setFeature_(b.key, b.on);
     case 'lvMonth': return getLvMonth_(auth_(b.token), b.month);
@@ -315,7 +319,7 @@ function getSettings_() {
   const registered = {};
   rows_('devices').forEach(r => { if (String(r.label) === 'phone' && String(r.revoked) !== 'true') registered[r.person] = true; });
   return { budget: getBudget_(thisMonth_()), categories: getCategories_(), payerTracking: setting_('payer_tracking') === 'true', people: PEOPLE, registered: registered,
-    move: { budget: moveBudgetValue_(), tab: setting_('move_tab') !== 'false', rooms: moveRoomList_(), roomTabs: moveRoomTabs_() }, features: features_() };
+    move: { budget: moveBudgetValue_(), tab: setting_('move_tab') !== 'false', rooms: moveRoomList_(), roomTabs: moveRoomTabs_(), plan: jsonSetting_('plan_meta', null) }, features: features_() };
 }
 
 /** 今月から反映（過去の月はそのまま） */
@@ -1569,6 +1573,41 @@ function calDelete_(id, month) {
   const r = rows_('cal_events').find(x => String(x.id) === String(id));
   if (r) { sh.getRange(r._row, 11).setValue('true'); dirty_('cal_events'); }
   return calList_(month);
+}
+
+/* ========== 引っ越し：間取り図 ==========
+   画像は表のセルに分けて入れる（1セル5万文字までなので4万文字ずつ）。Googleドライブの許可は使わない。 */
+const PLAN_CHUNK = 40000;
+function planGet_() {
+  const meta = jsonSetting_('plan_meta', null);
+  if (!meta) return { plan: null };
+  const parts = rows_('plan_img').filter(r => r.idx !== '' && r.idx != null).sort((a, b) => Number(a.idx) - Number(b.idx)).map(r => String(r.data));
+  return { plan: meta, data: parts.join('') };
+}
+function planSave_(person, image, mime) {
+  image = String(image || '');
+  if (!image || image.length > 3000000 || !/^[A-Za-z0-9+/=]+$/.test(image)) throw new Error('bad_image');
+  mime = /^image\/(jpeg|png|webp)$/.test(String(mime)) ? String(mime) : 'image/jpeg';
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const sh = sheet_('plan_img');
+    const last = sh.getLastRow();
+    if (last > 1) sh.getRange(2, 1, last - 1, 2).clearContent();
+    const rows = [];
+    for (let i = 0; i * PLAN_CHUNK < image.length; i++) rows.push([i, image.slice(i * PLAN_CHUNK, (i + 1) * PLAN_CHUNK)]);
+    sh.getRange(2, 1, rows.length, 2).setNumberFormat('@').setValues(rows);
+    dirty_('plan_img');
+    const meta = { mime: mime, at: now_(), by: person, ver: Utilities.getUuid().slice(0, 8), size: image.length };
+    setSetting_('plan_meta', JSON.stringify(meta));
+    return { plan: meta };
+  } finally { lock.releaseLock(); }
+}
+function planDelete_() {
+  const sh = sheet_('plan_img'), last = sh.getLastRow();
+  if (last > 1) sh.getRange(2, 1, last - 1, 2).clearContent();
+  dirty_('plan_img');
+  setSetting_('plan_meta', '');
+  return { plan: null };
 }
 
 /* ========== 共有テキスト ========== */
