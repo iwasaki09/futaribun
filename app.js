@@ -286,12 +286,12 @@ async function readFile(file) {
   }
 }
 /** 長辺1600pxのJPEGに縮める（通信量と読み取り速度のため） */
-function shrink(file) {
+function shrink(file, maxSide) {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
     const im = new Image();
     im.onload = () => {
-      const max = 1600, s = Math.min(1, max / Math.max(im.width, im.height));
+      const max = maxSide || 1600, s = Math.min(1, max / Math.max(im.width, im.height));
       const c = document.createElement('canvas'); c.width = Math.round(im.width * s); c.height = Math.round(im.height * s);
       c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
       URL.revokeObjectURL(url);
@@ -804,9 +804,9 @@ function parentOf(sc) {
 function clearForms() { S.draft = null; S.manual = null; S.moveForm = null; S.candForm = null; S.lvDraft = null; S.lvManual = null; S.goalForm = null; }
 let goingTop = false;
 window.addEventListener('popstate', () => {
-  if (document.getElementById('dlg') || document.getElementById('sht')) {
-    // 開いている確認やシートを閉じるだけにする
-    closeDialog(); closeSheet();
+  if (document.getElementById('dlg') || document.getElementById('sht') || document.getElementById('planv')) {
+    // 開いている確認やシート・間取り図を閉じるだけにする
+    closeDialog(); closeSheet(); closePlan();
     if (S.screen !== 'top') enterSub();
     return;
   }
@@ -997,6 +997,7 @@ document.addEventListener('click', ev => {
     case 'topup': return openTopup();
     case 'shortcode': return showShortCode();
     case 'moveAdd': return openMoveEdit(null);
+    case 'planOpen': return planOpen();
     case 'addRoom': return editRoom(-1);
     case 'moveEdit': return openMoveEdit(mvItem());
     case 'moveSave': return saveMoveItem();
@@ -1076,7 +1077,7 @@ function drawMove() {
   }).join('');
   $app.innerHTML = '<div class="screen"><div class="body">' +
     '<div class="col" style="gap:2px;min-height:44px;justify-content:center"><span class="s12 sub">引っ越しの買い物</span><h1 style="margin:0;font-size:20px">' + esc(c) + '</h1></div>' +
-    head +
+    planBtn() + head +
     '<span class="s12 sub" style="padding:0 4px">家具家電＋日用品の見込み <b style="color:var(--ink)">' + yen(d.all.expect) + '</b>（購入済み ' + yen(d.all.bought) + '）</span>' +
     '<div class="between"><h2 class="h2" style="font-size:15px">' + esc(c) + ' <span class="s11 sub" style="font-weight:400">まだ買っていない物 ' + left + '件</span></h2>' +
     '<button data-act="moveAdd" style="height:32px;padding:0 12px;border:1px solid var(--k);border-radius:16px;background:var(--card);color:var(--k);font-size:12px">＋ 追加</button></div>' +
@@ -2160,6 +2161,95 @@ function calClick(ds) {
     }
     case 'today': S.calMonth = thisMonth(); S.calDay = today(); return renderCal();
   }
+}
+
+/* ---------- 引っ越し：間取り図（見るだけ。画像は表に入れて2人で共有） ---------- */
+function planMeta() { return S.settings && S.settings.move && S.settings.move.plan; }
+function planBtn() {
+  const p = planMeta();
+  return '<button data-act="planOpen" class="card" style="border:none;display:flex;align-items:center;gap:12px;padding:12px 16px;text-align:left;color:var(--ink);width:100%">' +
+    '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--k)" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="1.5"/><path d="M3.5 12h7V3.5M10.5 12v8.5M14 12h6.5M14 8.5V12"/></svg>' +
+    '<span class="col" style="gap:1px;flex:1"><span class="s15 b">間取り図</span><span class="s11 sub">' + (p ? '押すと大きく見られます' : 'まだ登録していません。写真かスクショを選んで登録') + '</span></span>' +
+    '<span class="sub">›</span></button>';
+}
+function planPick() {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+  inp.onchange = async () => {
+    const f = inp.files && inp.files[0]; if (!f) return;
+    loading('間取り図を保存しています');
+    try {
+      const img = await shrink(f, 2200);
+      const r = await api('planSave', { image: img.data, mime: img.mime });
+      S.settings.move.plan = r.plan; cacheSet('settings', S.settings);
+      try { lsSet('fb_plan', JSON.stringify({ ver: r.plan.ver, data: img.data, mime: img.mime })); } catch (e) {}
+      closeDialog(); closePlan(); toast('間取り図を登録しました');
+      if (S.screen === 'move') drawMove();
+      planOpen();
+    } catch (e) { closeDialog(); toast(String(e.message) === 'unreadable' ? 'この画像は読み込めませんでした' : errMsg(e)); }
+  };
+  inp.click();
+}
+function closePlan() { const v = document.getElementById('planv'); if (v) v.remove(); }
+async function planOpen() {
+  const p = planMeta();
+  if (!p) return planPick();
+  let c = null; try { c = JSON.parse(lsGet('fb_plan') || 'null'); } catch (e) {}
+  if (!c || c.ver !== p.ver) {
+    loading('間取り図を読み込んでいます');
+    try {
+      const r = await api('plan');
+      closeDialog();
+      if (!r.plan) { S.settings.move.plan = null; cacheSet('settings', S.settings); toast('間取り図は消されています'); if (S.screen === 'move') drawMove(); return; }
+      c = { ver: r.plan.ver, data: r.data, mime: r.plan.mime };
+      try { lsSet('fb_plan', JSON.stringify(c)); } catch (e) {}
+    } catch (e) { closeDialog(); toast(errMsg(e)); return; }
+  }
+  planView(c, p);
+}
+function planView(c, p) {
+  closePlan();
+  const v = document.createElement('div'); v.id = 'planv';
+  v.style.cssText = 'position:fixed;inset:0;z-index:25;background:var(--bg);display:flex;flex-direction:column';
+  v.innerHTML = '<div class="between" style="padding:calc(8px + env(safe-area-inset-top)) 12px 8px;gap:8px;border-bottom:1px solid var(--line)">' +
+    '<button id="pvClose" style="height:36px;padding:0 14px;border:1px solid var(--border);border-radius:18px;background:var(--card);color:var(--ink);font-size:14px">閉じる</button>' +
+    '<span class="s11 sub" style="flex:1;text-align:center">2本指で拡大・ダブルタップで切り替え</span>' +
+    '<button id="pvMenu" style="height:36px;padding:0 14px;border:1px solid var(--border);border-radius:18px;background:var(--card);color:var(--ink);font-size:14px">差し替え</button></div>' +
+    '<div id="pvBox" style="flex:1;overflow:auto;-webkit-overflow-scrolling:touch;touch-action:pan-x pan-y;background:#fff">' +
+    '<img id="pvImg" alt="間取り図" src="data:' + c.mime + ';base64,' + c.data + '" style="display:block;width:100%;height:auto;max-width:none"></div>' +
+    '<div class="s11 sub" style="padding:6px 12px calc(6px + env(safe-area-inset-bottom));text-align:center">登録 ' + esc(nm(p.by)) + '・' + esc(String(p.at).slice(0, 10)) + '</div>';
+  document.body.appendChild(v); enterSub();
+  const box = v.querySelector('#pvBox'), img = v.querySelector('#pvImg');
+  let z = 1;
+  const setZoom = (nz, cx, cy) => {
+    nz = Math.max(1, Math.min(5, nz));
+    const r = box.getBoundingClientRect();
+    const px = (box.scrollLeft + (cx - r.left)) / z, py = (box.scrollTop + (cy - r.top)) / z;
+    z = nz; img.style.width = (z * 100) + '%';
+    box.scrollLeft = px * z - (cx - r.left); box.scrollTop = py * z - (cy - r.top);
+  };
+  let pinch = null, lastTap = 0;
+  const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  box.addEventListener('touchstart', e => {
+    if (e.touches.length === 2) { pinch = { d: dist(e.touches), z, cx: (e.touches[0].clientX + e.touches[1].clientX) / 2, cy: (e.touches[0].clientY + e.touches[1].clientY) / 2 }; e.preventDefault(); }
+    else if (e.touches.length === 1) {
+      const now = Date.now();
+      if (now - lastTap < 300) { const t = e.touches[0]; setZoom(z > 1.5 ? 1 : 2.5, t.clientX, t.clientY); e.preventDefault(); lastTap = 0; } else lastTap = now;
+    }
+  }, { passive: false });
+  box.addEventListener('touchmove', e => { if (pinch && e.touches.length === 2) { e.preventDefault(); setZoom(pinch.z * dist(e.touches) / pinch.d, pinch.cx, pinch.cy); } }, { passive: false });
+  box.addEventListener('touchend', e => { if (e.touches.length < 2) pinch = null; });
+  box.addEventListener('dblclick', e => setZoom(z > 1.5 ? 1 : 2.5, e.clientX, e.clientY));
+  v.querySelector('#pvClose').onclick = () => history.back();
+  v.querySelector('#pvMenu').onclick = () => {
+    const d = dialog('<div class="b s15">間取り図</div><button class="btn sm primary" id="rep">別の画像に差し替える</button><button class="btn sm danger" id="rm">間取り図を消す</button><button class="btn sm ghost" id="no">やめる</button>');
+    d.querySelector('#no').onclick = closeDialog;
+    d.querySelector('#rep').onclick = () => { closeDialog(); planPick(); };
+    d.querySelector('#rm').onclick = async () => {
+      loading('消しています');
+      try { await api('planDelete'); S.settings.move.plan = null; cacheSet('settings', S.settings); lsSet('fb_plan', ''); closeDialog(); closePlan(); toast('間取り図を消しました'); if (S.screen === 'move') drawMove(); }
+      catch (e) { closeDialog(); toast(errMsg(e)); }
+    };
+  };
 }
 
 /* ---------- 新しい版の自動反映 ----------
