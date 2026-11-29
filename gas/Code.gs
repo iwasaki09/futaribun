@@ -26,6 +26,7 @@ const SHEETS = {
   lv_marks: ['month', 'key', 'value', 'by', 'updated_at'],
   lv_fixed: ['id', 'name', 'category', 'amount', 'day', 'variable', 'deleted', 'sort', 'created_at'],
   shop_items: ['id', 'name', 'note', 'by', 'created_at', 'done', 'done_at', 'sort', 'deleted'],
+  cal_events: ['id', 'date', 'end', 'minute', 'title', 'who', 'by', 'memo', 'created_at', 'updated_at', 'deleted'],
   goals: ['id', 'name', 'target', 'due', 'mode', 'monthly', 'source', 'created_at', 'sort', 'deleted', 'start_month', 'created_by'],
   goal_moves: ['id', 'goal_id', 'month', 'amount', 'kind', 'by', 'created_at', 'memo', 'deleted']
 };
@@ -101,6 +102,9 @@ function route_(b) {
     case 'shopDone': auth_(b.token); return shopDone_(b.ids, b.done);
     case 'shopDelete': auth_(b.token); return shopDelete_(b.ids);
     case 'shopOrder': auth_(b.token); return shopOrder_(b.ids);
+    case 'cal': auth_(b.token); return calList_(b.month);
+    case 'calSave': return calSave_(auth_(b.token), b.event, b.month);
+    case 'calDelete': auth_(b.token); return calDelete_(b.id, b.month);
     case 'goals': return goals_(auth_(b.token));
     case 'goalSave': return goalSave_(auth_(b.token), b.goal);
     case 'goalDelete': return goalDelete_(auth_(b.token), b.id);
@@ -1080,11 +1084,11 @@ function monthArg_(m) { return /^\d{4}-\d{2}$/.test(m || '') ? m : thisMonth_();
 function jsonSetting_(key, def) { try { const v = JSON.parse(setting_(key) || 'null'); return v == null ? def : v; } catch (e) { return def; } }
 function featureOn_(key) { return setting_(key + '_tab') === 'true'; } // 生活費・買い物・貯金は、オンにするまで使わない
 function setFeature_(key, on) {
-  if (['lv', 'shop', 'goal'].indexOf(key) < 0) throw new Error('bad_feature');
+  if (['lv', 'shop', 'goal', 'cal'].indexOf(key) < 0) throw new Error('bad_feature');
   setSetting_(key + '_tab', on ? 'true' : 'false');
   return !!on;
 }
-function features_() { return { lv: featureOn_('lv'), shop: featureOn_('shop'), goal: featureOn_('goal') }; }
+function features_() { return { lv: featureOn_('lv'), shop: featureOn_('shop'), goal: featureOn_('goal'), cal: featureOn_('cal') }; }
 
 function lvCats_() { const v = jsonSetting_('lv_categories', null); return v && v.length ? v.map(String) : LV_CATS_DEFAULT.slice(); }
 function lvCatBudgets_() { return jsonSetting_('lv_cat_budgets', {}) || {}; }
@@ -1505,6 +1509,66 @@ function goalSurplus_(person, month, alloc) {
   });
   dirty_('goal_moves'); delete MEMO.goals;
   return getLvMonth_(person, month);
+}
+
+/* ========== 予定表 ==========
+   その日に予定があるかを見る用。通知やスマホのカレンダーへの書き出しはしない。
+   日付は文字のまま置く（表が日付に変えても fmtDate_ で戻す）。時刻は0時からの分（空＝終日）。 */
+function calEvent_(r) {
+  const mi = num_(r.minute);
+  return { id: String(r.id), date: fmtDate_(r.date), end: r.end ? fmtDate_(r.end) : '', minute: mi == null ? null : mi,
+    title: String(r.title), who: String(r.who || 'b'), by: String(r.by), memo: String(r.memo || '') };
+}
+function calList_(month) {
+  if (!/^\d{4}-\d{2}$/.test(String(month || ''))) month = thisMonth_();
+  // 前後の月にはみ出る週も出すので、前の月の頭から次の月の末までを返す
+  const p = month.split('-').map(Number);
+  const from = Utilities.formatDate(new Date(p[0], p[1] - 2, 1), TZ, 'yyyy-MM-dd');
+  const to = Utilities.formatDate(new Date(p[0], p[1] + 1, 0), TZ, 'yyyy-MM-dd');
+  const list = rows_('cal_events').filter(r => r.id && String(r.deleted) !== 'true').map(calEvent_)
+    .filter(e => e.date <= to && (e.end || e.date) >= from)
+    .sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : (a.minute == null ? -1 : a.minute) - (b.minute == null ? -1 : b.minute));
+  const today = today_();
+  const next = rows_('cal_events').filter(r => r.id && String(r.deleted) !== 'true').map(calEvent_)
+    .filter(e => (e.end || e.date) >= today)
+    .sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : (a.minute == null ? -1 : a.minute) - (b.minute == null ? -1 : b.minute)).slice(0, 5);
+  return { month: month, events: list, next: next, today: today, people: PEOPLE };
+}
+function calSave_(person, ev, month) {
+  ev = ev || {};
+  const title = String(ev.title || '').trim().slice(0, 60);
+  if (!title) throw new Error('no_title');
+  const date = String(ev.date || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('bad_date');
+  let end = String(ev.end || '');
+  if (end && (!/^\d{4}-\d{2}-\d{2}$/.test(end) || end <= date)) end = '';
+  const mi = num_(ev.minute);
+  const minute = mi == null || mi < 0 || mi >= 1440 ? '' : Math.round(mi);
+  const who = ['b', 'k', 'm'].indexOf(String(ev.who)) >= 0 ? String(ev.who) : 'b';
+  const memo = String(ev.memo || '').trim().slice(0, 200);
+  const lock = LockService.getScriptLock(); lock.waitLock(10000);
+  let id;
+  try {
+    const sh = sheet_('cal_events'), t = now_();
+    const cur = ev.id ? rows_('cal_events').find(r => String(r.id) === String(ev.id)) : null;
+    if (cur) {
+      id = String(cur.id);
+      sh.getRange(cur._row, 2, 1, 7).setValues([[date, end, minute, title, who, String(cur.by), memo]]);
+      sh.getRange(cur._row, 10).setValue(t);
+    } else {
+      id = Utilities.getUuid();
+      sh.appendRow([id, date, end, minute, title, who, person, memo, t, t, 'false']);
+    }
+    dirty_('cal_events');
+  } finally { lock.releaseLock(); }
+  const out = calList_(month || date.slice(0, 7)); out.savedId = id;
+  return out;
+}
+function calDelete_(id, month) {
+  const sh = sheet_('cal_events');
+  const r = rows_('cal_events').find(x => String(x.id) === String(id));
+  if (r) { sh.getRange(r._row, 11).setValue('true'); dirty_('cal_events'); }
+  return calList_(month);
 }
 
 /* ========== 共有テキスト ========== */
