@@ -48,6 +48,7 @@ const ICON = {
   grid: c => '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="' + c + '" stroke-width="1.8" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg>',
   bag: c => '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="' + c + '" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M5 8h14l-1 12H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg>',
   gear: c => '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="' + c + '" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+  cal: c => '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="' + c + '" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>',
   menu: c => '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="' + c + '" stroke-width="1.8" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
   up: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>',
   down: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>'
@@ -122,6 +123,8 @@ function tabs(on) {
     list = [b('top', 'トップ', ICON.grid), b('lvHome', 'ホーム', ICON.home, o === 'lvHome'), b('lvResult', '月の結果', ICON.chart, o === 'lvResult'), b('lvSettings', '設定', ICON.menu, o === 'lvSettings')];
   } else if (on === 'shop') {
     list = [b('top', 'トップ', ICON.grid), b('shop', 'リスト', ICON.bag, true)];
+  } else if (on === 'cal') {
+    list = [b('top', 'トップ', ICON.grid), b('cal', '予定表', ICON.cal, true)];
   } else if (on === 'goals') {
     list = [b('top', 'トップ', ICON.grid), b('goals', '目標', ICON.chart, true)];
   } else {
@@ -595,7 +598,7 @@ function drawSettings() {
       h('使う機能') + '<div class="card"><div class="field"><span>交際費</span><span class="s12 sub">いつも使う</span></div>' +
       '<div class="field"><div class="col" style="gap:2px"><span>引っ越し</span><span class="s11 sub">オフにするとトップに出なくなります。データは消えません</span></div>' +
       '<button class="switch ' + (mv.tab ? 'on' : '') + '" role="switch" aria-checked="' + mv.tab + '" aria-label="引っ越しを使う" data-act="moveTab"><span></span></button></div>' +
-      [['lv', '生活費', '同棲後の家計簿（手取りの比率で出し合う）'], ['shop', '買い物リスト', '2人で共有。fliphomeのウィジェットにも出せます'], ['goal', '貯金の目標', '目標ごとに積立・余りを記録']].map(f =>
+      [['lv', '生活費', '同棲後の家計簿（手取りの比率で出し合う）'], ['shop', '買い物リスト', '2人で共有。fliphomeのウィジェットにも出せます'], ['goal', '貯金の目標', '目標ごとに積立・余りを記録'], ['cal', '予定表', 'TimeTreeの代わり。その日に予定があるかを見る']].map(f =>
         '<div class="field"><div class="col" style="gap:2px"><span>' + f[1] + '</span><span class="s11 sub">' + f[2] + '</span></div>' +
         '<button class="switch ' + (feat(f[0]) ? 'on' : '') + '" role="switch" aria-checked="' + feat(f[0]) + '" aria-label="' + f[1] + 'を使う" data-feat="' + f[0] + '"><span></span></button></div>').join('') + '</div>' +
       h('端末') + '<div class="card">' +
@@ -783,7 +786,7 @@ function hasUnsaved() {
 /** 戻ったときの行き先。トップ ← 各機能のホーム ← その先の画面 */
 function parentOf(sc) {
   switch (sc) {
-    case 'home': case 'move': case 'common': case 'lvHome': case 'shop': case 'goals': return 'top';
+    case 'home': case 'move': case 'common': case 'lvHome': case 'shop': case 'goals': case 'cal': return 'top';
     case 'lvResult': case 'lvSettings': case 'lvManual': return 'lvHome';
     case 'lvDetail': return S.lvBack || 'lvHome';
     case 'lvReceipt': return S.lvDraft && S.lvDraft.id ? 'lvDetail' : 'lvHome';
@@ -842,6 +845,7 @@ function go(screen) {
   else if (screen === 'lvManual') renderLvManual();
   else if (screen === 'shop') renderShop();
   else if (screen === 'goals') renderGoals();
+  else if (screen === 'cal') renderCal();
   else if (screen === 'goalDetail') renderGoalDetail();
   else if (screen === 'goalEdit') renderGoalEdit();
   window.scrollTo(0, 0);
@@ -855,6 +859,7 @@ function renderTop() {
   if (moveTabOn() && !mvPending) api('move').then(d => { if (mvPending) return; S.move = d; cacheSet('move', d); if (S.screen === 'top') drawTop(); }).catch(() => {});
   if (feat('lv')) api('lvMonth', { month: thisMonth() }).then(d => { S.lv = d; cacheSet('lv_' + d.month, d); if (S.screen === 'top') drawTop(); }).catch(() => {});
   if (feat('shop') && !shopPending) api('shop').then(d => { if (shopPending) return; S.shop = d; cacheSet('shop', d); if (S.screen === 'top') drawTop(); }).catch(() => {});
+  if (feat('cal')) api('cal', { month: thisMonth() }).then(d => { if (calPending) return; S.cal = d; S.calMonth = S.calMonth || d.month; cacheSet('cal_' + d.month, d); if (S.screen === 'top') drawTop(); }).catch(() => {});
   if (feat('goal')) api('goals').then(d => { S.goals = d; cacheSet('goals', d); if (S.screen === 'top') drawTop(); }).catch(() => {});
 }
 function drawTop() {
@@ -894,6 +899,11 @@ function topExtra(card) {
     const todo = d ? d.items.filter(i => !i.done) : null;
     h += card('shop', '買い物リスト', todo ? (todo.length ? '<span class="s13">' + todo.slice(0, 4).map(i => esc(i.name)).join('・') + (todo.length > 4 ? ' ほか' + (todo.length - 4) + '件' : '') + '</span>' : '<span class="s13 sub">買う物はありません</span>') : '<span class="s13 sub">読み込み中…</span>');
   }
+  if (feat('cal')) {
+    const d = cacheGet('cal_' + thisMonth());
+    const nx = d ? d.next : null;
+    h += card('cal', '予定表', nx ? (nx.length ? nx.slice(0, 3).map(e => '<div class="row s13" style="gap:8px"><span style="width:4px;height:16px;border-radius:2px;background:' + calColor(e.who) + '"></span><span class="sub" style="flex-shrink:0">' + (e.date === d.today ? '今日' : Number(e.date.slice(5, 7)) + '/' + Number(e.date.slice(8))) + (e.minute != null ? ' ' + calTime(e.minute) : '') + '</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(e.title) + '</span></div>').join('') : '<span class="s13 sub">これからの予定はありません</span>') : '<span class="s13 sub">読み込み中…</span>');
+  }
   if (feat('goal')) {
     const d = S.goals || cacheGet('goals');
     h += card('goals', '貯金の目標', d ? (d.goals.length ? d.goals.slice(0, 3).map(g => '<div class="between s13"><span>' + esc(g.name) + '</span><span class="b">' + yen(g.saved) + (g.target ? '<span class="s11 sub" style="font-weight:400"> / ' + yen(g.target) + '</span>' : '') + '</span></div>').join('') : '<span class="s13 sub">目標はまだありません</span>') : '<span class="s13 sub">読み込み中…</span>');
@@ -917,6 +927,7 @@ document.addEventListener('click', ev => {
   }
   if (Object.keys(ds).some(k => /^lv/.test(k))) return lvClick(ds, t);
   if (Object.keys(ds).some(k => /^shop/.test(k))) return shopClick(ds);
+  if (Object.keys(ds).some(k => /^cal/.test(k))) return calClick(ds);
   if (Object.keys(ds).some(k => /^(goal|gmode|gsrc)/.test(k))) return goalClick(ds);
   if (ds.entry) return openDetail(ds.entry);
   if (ds.month) { S.month = shiftMonth(S.month, Number(ds.month)); S.monthData = null; return renderResult(); }
@@ -935,7 +946,7 @@ document.addEventListener('click', ev => {
   if (ds.cedit) return editCat(Number(ds.cedit));
   if (ds.invite) return invite(ds.invite);
   if (ds.feat) {
-    const k = ds.feat, on = !feat(k), st = S.settings, label = { lv: '生活費', shop: '買い物リスト', goal: '貯金の目標' }[k];
+    const k = ds.feat, on = !feat(k), st = S.settings, label = { lv: '生活費', shop: '買い物リスト', goal: '貯金の目標', cal: '予定表' }[k];
     return api('feature', { key: k, on }).then(v => { st.features = Object.assign({}, st.features, { [k]: v }); cacheSet('settings', st); if (!v && lsGet('fb_space') === k) lsSet('fb_space', 'top'); drawSettings(); toast(v ? label + 'をトップに出しました' : label + 'をオフにしました'); }).catch(e => toast(errMsg(e)));
   }
   if (ds.undoTopup) return undoTopup(ds.undoTopup);
@@ -2017,6 +2028,140 @@ async function goalClick(ds) {
   }
 }
 
+/* ==========================================================
+   予定表（TimeTreeの代わり。その日に予定があるかを見る用）
+   入力は「予定を書いて追加」だけ。「18時」「18:30」などは時刻として読み取る。
+   ========================================================== */
+const CAL_WHO = { b: '2人', k: 'こうへい', m: 'まあり' };
+const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
+function calColor(w) { return w === 'k' ? 'var(--k)' : w === 'm' ? 'var(--m)' : 'var(--both)'; }
+function calWho(w) { return w === 'b' ? '2人' : nm(w); }
+function calTime(mi) { return mi == null ? '' : Math.floor(mi / 60) + ':' + pad(mi % 60); }
+/** 「18時」「18時半」「18:30」「午後6時」を時刻（分）にして、書いた文字からは外す */
+function calParse(text) {
+  let t = String(text || '').trim(), minute = null;
+  const m1 = t.match(/(午前|午後)?\s*(\d{1,2})\s*[:：]\s*(\d{2})/) || t.match(/(午前|午後)?\s*(\d{1,2})\s*時\s*(半|(\d{1,2})\s*分)?/);
+  if (m1) {
+    let h = Number(m1[2]), mi = 0;
+    if (m1[3] === '半') mi = 30; else if (m1[4] != null) mi = Number(m1[4]); else if (m1[3] && /^\d+$/.test(m1[3])) mi = Number(m1[3]);
+    if (m1[1] === '午後' && h < 12) h += 12;
+    if (h < 24 && mi < 60) { minute = h * 60 + mi; t = (t.slice(0, m1.index) + ' ' + t.slice(m1.index + m1[0].length)).replace(/^[\s〜~から]+|[\s〜~]+$/g, '').replace(/\s+/g, ' ').trim(); }
+  }
+  return { title: t || String(text || '').trim(), minute };
+}
+function calOn(e, d) { return e.date <= d && (e.end || e.date) >= d; }
+function dstr(y, m, d) { return y + '-' + pad(m) + '-' + pad(d); }
+
+async function renderCal() {
+  S.screen = 'cal'; enterSub(); lsSet('fb_space', 'cal');
+  S.calMonth = S.calMonth || thisMonth();
+  S.calDay = S.calDay || today();
+  const c = cacheGet('cal_' + S.calMonth);
+  if (c && (!S.cal || S.cal.month !== S.calMonth)) S.cal = c;
+  if (S.cal && S.cal.month === S.calMonth) drawCal(); else $app.innerHTML = '<div class="screen"><div class="center"><div class="spin"></div></div>' + tabs('cal') + '</div>';
+  calLoad();
+}
+function calLoad() {
+  const mo = S.calMonth;
+  return api('cal', { month: mo }).then(d => { if (calPending) return; cacheSet('cal_' + mo, d); if (S.calMonth === mo) { S.cal = d; if (S.screen === 'cal') drawCal(); } })
+    .catch(e => { if (!S.token) return renderNotRegistered(); toast(errMsg(e)); });
+}
+function drawCal() {
+  const d = S.cal, p = S.calMonth.split('-').map(Number), y = p[0], m = p[1];
+  const first = new Date(y, m - 1, 1).getDay(), days = new Date(y, m, 0).getDate();
+  const td = today(), sel = S.calDay;
+  const cells = [];
+  for (let i = 0; i < first; i++) cells.push('<div></div>');
+  for (let i = 1; i <= days; i++) {
+    const ds = dstr(y, m, i), wd = (first + i - 1) % 7;
+    const evs = d.events.filter(e => calOn(e, ds));
+    cells.push('<button data-calday="' + ds + '" class="calcell' + (ds === sel ? ' sel' : '') + '">' +
+      '<span class="calnum' + (ds === td ? ' today' : '') + '" style="' + (wd === 0 ? 'color:var(--red)' : wd === 6 ? 'color:var(--k)' : '') + '">' + i + '</span>' +
+      evs.slice(0, 3).map(e => '<span class="calev" style="background:' + calColor(e.who) + '">' + esc(e.title) + '</span>').join('') +
+      (evs.length > 3 ? '<span class="s11 sub" style="font-size:9px">+' + (evs.length - 3) + '</span>' : '') + '</button>');
+  }
+  const dayEvs = d.events.filter(e => calOn(e, sel));
+  const sd = new Date(sel.replace(/-/g, '/'));
+  const who = lsGet('fb_calwho') || 'b';
+  $app.innerHTML = '<div class="screen"><div class="body" style="gap:10px">' +
+    '<div class="between" style="min-height:44px"><button class="icon-btn" data-cal="prev" aria-label="前の月">' + ICON.prev + '</button>' +
+    '<h1 style="margin:0;font-size:18px">' + y + '年' + m + '月</h1>' +
+    '<span class="row" style="gap:4px">' + (S.calMonth !== thisMonth() || sel !== td ? '<button data-cal="today" style="height:30px;padding:0 10px;border:1px solid var(--border);border-radius:15px;background:var(--card);color:var(--ink);font-size:12px">今日</button>' : '') +
+    '<button class="icon-btn" data-cal="next" aria-label="次の月">' + ICON.next + '</button></span></div>' +
+    '<div class="card" style="padding:6px 4px"><div class="calgrid">' + WEEK.map((w, i) => '<span class="s11" style="text-align:center;color:' + (i === 0 ? 'var(--red)' : i === 6 ? 'var(--k)' : 'var(--sub)') + '">' + w + '</span>').join('') + cells.join('') + '</div></div>' +
+    '<div class="card pad col" style="gap:8px"><span class="b s15">' + (sd.getMonth() + 1) + '月' + sd.getDate() + '日（' + WEEK[sd.getDay()] + '）' + (sel === td ? ' <span class="s12 sub" style="font-weight:400">今日</span>' : '') + '</span>' +
+    (dayEvs.length ? dayEvs.map(e => '<button data-calev="' + esc(e.id) + '" class="row" style="gap:10px;border:none;background:none;padding:6px 0;text-align:left;color:var(--ink);width:100%;' + (mvSaving(e.id) ? 'opacity:.55' : '') + '">' +
+      '<span style="width:4px;align-self:stretch;border-radius:2px;background:' + calColor(e.who) + '"></span>' +
+      '<span class="col" style="gap:1px;flex:1;min-width:0"><span style="font-size:15px">' + esc(e.title) + '</span>' +
+      '<span class="s11 sub">' + esc([e.minute == null ? '終日' : calTime(e.minute), calWho(e.who), e.end ? e.end.slice(5).replace('-', '/') + 'まで' : '', mvSaving(e.id) ? '保存中…' : ''].filter(Boolean).join('・')) + '</span></span></button>').join('')
+      : '<span class="s13 sub">予定はありません</span>') +
+    '<div class="row" style="gap:6px;margin-top:2px"><input id="calNew" maxlength="60" placeholder="予定を書く（例：18時 飲み会）" style="flex:1;min-width:0;height:44px;border:1px solid var(--border);border-radius:12px;padding:0 12px;font-size:15px;background:var(--card);color:var(--ink)">' +
+    '<button class="btn sm primary" data-cal="add" style="width:64px;height:44px">追加</button></div>' +
+    '<div class="seg">' + ['b', 'k', 'm'].map(w => '<button data-calwho="' + w + '" class="' + (who === w ? 'on' : '') + '">' + calWho(w) + '</button>').join('') + '</div>' +
+    '</div></div>' + tabs('cal') + '</div>';
+  const inp = $app.querySelector('#calNew');
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); calAdd(); } });
+}
+let calPending = 0;
+function calSend(name, payload, label) {
+  calPending++;
+  mvChain = mvChain.then(() => api(name, Object.assign({ month: S.calMonth }, payload))).then(d => {
+    calPending--;
+    if (!calPending && d.month === S.calMonth) { S.cal = d; cacheSet('cal_' + d.month, d); if (S.screen === 'cal') drawCal(); }
+  }, e => {
+    calPending--;
+    const dd = dialog('<div class="b s15">保存できませんでした</div><div class="s12 sub">' + esc(label) + '<br>' + esc(errMsg(e)) + '</div><button class="btn sm primary" id="retry">もう一度送る</button><button class="btn sm ghost" id="closeD">やめる</button>');
+    dd.querySelector('#retry').onclick = () => { closeDialog(); calSend(name, payload, label); };
+    dd.querySelector('#closeD').onclick = () => { closeDialog(); calLoad(); };
+  });
+}
+function calAdd() {
+  const inp = $app.querySelector('#calNew'); const raw = inp.value.trim(); if (!raw) return;
+  const p = calParse(raw), who = lsGet('fb_calwho') || 'b';
+  const ev = { title: p.title, minute: p.minute, date: S.calDay, end: '', who, memo: '' };
+  S.cal.events.push(Object.assign({ id: mvTmpId(), by: S.me }, ev));
+  S.cal.events.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : (a.minute == null ? -1 : a.minute) - (b.minute == null ? -1 : b.minute));
+  drawCal();
+  calSend('calSave', { event: ev }, '「' + p.title + '」の追加');
+}
+function calEdit(id) {
+  const e = S.cal.events.filter(x => x.id === id)[0]; if (!e || mvSaving(id)) return;
+  let who = e.who;
+  const d = dialog('<div class="b s15">予定を直す</div>' +
+    '<input id="ctitle" maxlength="60" value="' + esc(e.title) + '" style="height:44px;border:1px solid var(--border);border-radius:12px;padding:0 12px;font-size:15px">' +
+    '<div class="seg" id="cwho">' + ['b', 'k', 'm'].map(w => '<button data-w="' + w + '" class="' + (who === w ? 'on' : '') + '">' + calWho(w) + '</button>').join('') + '</div>' +
+    '<label class="between s13">日付<input id="cdate" type="date" value="' + esc(e.date) + '" style="height:40px;border:1px solid var(--border);border-radius:10px;padding:0 8px;font-size:15px"></label>' +
+    '<label class="between s13">何日まで（任意）<input id="cend" type="date" value="' + esc(e.end) + '" style="height:40px;border:1px solid var(--border);border-radius:10px;padding:0 8px;font-size:15px"></label>' +
+    '<label class="between s13">時刻（空なら終日）<input id="ctime" type="time" value="' + (e.minute == null ? '' : pad(Math.floor(e.minute / 60)) + ':' + pad(e.minute % 60)) + '" style="height:40px;border:1px solid var(--border);border-radius:10px;padding:0 8px;font-size:15px"></label>' +
+    '<input id="cmemo" maxlength="200" value="' + esc(e.memo) + '" placeholder="メモ（任意）" style="height:44px;border:1px solid var(--border);border-radius:12px;padding:0 12px;font-size:15px">' +
+    '<span class="s11 sub">入力 ' + esc(nm(e.by)) + '</span>' +
+    '<button class="btn sm primary" id="ok">保存</button><button class="btn sm danger" id="rm">削除</button><button class="btn sm ghost" id="no">やめる</button>');
+  d.querySelectorAll('#cwho [data-w]').forEach(b => b.onclick = () => { who = b.dataset.w; d.querySelectorAll('#cwho [data-w]').forEach(x => x.classList.toggle('on', x === b)); });
+  d.querySelector('#no').onclick = closeDialog;
+  d.querySelector('#ok').onclick = () => {
+    const title = d.querySelector('#ctitle').value.trim(), date = d.querySelector('#cdate').value; if (!title || !date) return;
+    const tv = d.querySelector('#ctime').value, end = d.querySelector('#cend').value;
+    const ev = { id, title, date, end: end > date ? end : '', who, memo: d.querySelector('#cmemo').value.trim(), minute: tv ? Number(tv.slice(0, 2)) * 60 + Number(tv.slice(3, 5)) : null };
+    closeDialog(); Object.assign(e, ev); drawCal();
+    calSend('calSave', { event: ev }, '「' + title + '」の修正');
+  };
+  d.querySelector('#rm').onclick = () => { closeDialog(); S.cal.events = S.cal.events.filter(x => x.id !== id); drawCal(); calSend('calDelete', { id }, '「' + e.title + '」の削除'); };
+}
+function calClick(ds) {
+  if (ds.calday) { S.calDay = ds.calday; return drawCal(); }
+  if (ds.calev) return calEdit(ds.calev);
+  if (ds.calwho) { lsSet('fb_calwho', ds.calwho); $app.querySelectorAll('[data-calwho]').forEach(b => b.classList.toggle('on', b.dataset.calwho === ds.calwho)); return; }
+  switch (ds.cal) {
+    case 'add': return calAdd();
+    case 'prev': case 'next': {
+      S.calMonth = shiftMonth(S.calMonth, ds.cal === 'prev' ? -1 : 1);
+      S.calDay = S.calMonth === thisMonth() ? today() : S.calMonth + '-01';
+      return renderCal();
+    }
+    case 'today': S.calMonth = thisMonth(); S.calDay = today(); return renderCal();
+  }
+}
+
 /* ---------- 新しい版の自動反映 ----------
    アプリを開いたとき・画面に戻ってきたときに新しい版が出ていないか確かめ、
    出ていれば（入力の途中でなければ）自動で読み込み直す。 */
@@ -2086,6 +2231,7 @@ setTimeout(checkVersion, 3000);
   else if (sp === 'lv' && feat('lv')) go('lvHome');
   else if (sp === 'shop' && feat('shop')) go('shop');
   else if (sp === 'goal' && feat('goal')) go('goals');
+  else if (sp === 'cal' && feat('cal')) go('cal');
   else renderTop();
   // 引っ越しの一覧を裏で先に読んでおく（タブを押したときにすぐ最新に近い表示を出すため）
   setTimeout(() => { if (moveTabOn() && !mvPending) api('move').then(d => { if (!mvPending) { S.move = d; cacheSet('move', d); } }).catch(() => {}); }, 1500);

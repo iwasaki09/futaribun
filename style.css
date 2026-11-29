@@ -113,3 +113,11 @@ nav.tabs{position:sticky;bottom:0;z-index:5}
 body.mv-dragging{-webkit-user-select:none;user-select:none;overscroll-behavior:none}
 .field input,.amount-input input,input{color:var(--ink)}
 input::placeholder{color:var(--sub);opacity:.7}
+:root{--both:#3A9D6B}
+html[data-theme=dark]{--both:#5BBF8A}
+.calgrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px}
+.calcell{min-height:58px;border:none;background:none;border-radius:8px;padding:2px 1px;display:flex;flex-direction:column;align-items:stretch;gap:1px;color:var(--ink);overflow:hidden}
+.calcell.sel{background:var(--muted)}
+.calnum{font-size:12px;text-align:center;line-height:18px;align-self:center;min-width:20px;border-radius:9px}
+.calnum.today{background:var(--k);color:#fff!important;font-weight:700}
+.calev{display:block;font-size:9px;line-height:13px;color:#fff;border-radius:3px;padding:0 2px;white-space:nowrap;overflow:hidden;text-overflow:clip}
