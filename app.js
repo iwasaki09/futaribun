@@ -2351,15 +2351,16 @@ function planView(c, p) {
     });
     if (st.pts.length) {
       const a = st.pts[0], b = st.pts[1], col = st.mode === 'calib' ? '#E57373' : '#2F6FD6';
-      h += st.pts.map((q, n) => '<g data-pt="' + n + '" style="cursor:grab"><circle cx="' + q.x + '" cy="' + q.y + '" r="' + 20 * k + '" fill="' + col + '" fill-opacity="0.12"/><circle cx="' + q.x + '" cy="' + q.y + '" r="' + 6 * k + '" fill="' + col + '"/></g>').join('');
+      const ptsH = st.pts.map((q, n) => '<g data-pt="' + n + '" style="cursor:grab"><circle cx="' + q.x + '" cy="' + q.y + '" r="' + 20 * k + '" fill="' + col + '" fill-opacity="0.12"/><circle cx="' + q.x + '" cy="' + q.y + '" r="' + 6 * k + '" fill="' + col + '"/></g>').join('');
       if (b) {
-        h += '<line x1="' + a.x + '" y1="' + a.y + '" x2="' + b.x + '" y2="' + b.y + '" stroke="' + col + '" stroke-width="' + sw * 1.5 + '"/>';
+        h += '<line x1="' + a.x + '" y1="' + a.y + '" x2="' + b.x + '" y2="' + b.y + '" stroke="' + col + '" stroke-width="' + sw * 1.5 + '" style="pointer-events:none"/>';
         if (st.mode === 'measure' && mmpx()) {
           const t = lenText(Math.hypot(b.x - a.x, b.y - a.y) * mmpx()), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-          h += '<rect x="' + (mx - fs * 3) + '" y="' + (my - fs * 2.2) + '" width="' + fs * 6 + '" height="' + fs * 1.6 + '" rx="' + 4 * k + '" fill="' + col + '"/>' +
-            '<text x="' + mx + '" y="' + (my - fs * 0.95) + '" font-size="' + fs * 1.05 + '" text-anchor="middle" fill="#fff" font-weight="700">' + t + '</text>';
+          h += '<rect x="' + (mx - fs * 3) + '" y="' + (my - fs * 2.2) + '" width="' + fs * 6 + '" height="' + fs * 1.6 + '" rx="' + 4 * k + '" fill="' + col + '" style="pointer-events:none"/>' +
+            '<text x="' + mx + '" y="' + (my - fs * 0.95) + '" font-size="' + fs * 1.05 + '" text-anchor="middle" fill="#fff" font-weight="700" style="pointer-events:none">' + t + '</text>';
         }
       }
+      h += ptsH;
     }
     svg.innerHTML = h;
     drawSel();
@@ -2367,17 +2368,37 @@ function planView(c, p) {
   function drawSel() {
     const f = st.L.furniture.filter(x => x.id === st.sel)[0];
     if (!f) { selBar.style.display = 'none'; return; }
-    selBar.style.display = 'flex';
-    selBar.innerHTML = '<span class="s13" style="flex:1;align-self:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><b>' + esc(f.name) + '</b> ' + f.w + '×' + f.d + 'cm</span>' +
-      '<button data-pf="rot" style="' + tb + '">回転</button><button data-pf="edit" style="' + tb + '">直す</button><button data-pf="del" style="' + tb + ';color:var(--red)">消す</button>';
+    if (selBar.dataset.selid === f.id && selBar.style.display === 'flex') { const n = selBar.querySelector('#pfName'); if (n) n.innerHTML = '<b>' + esc(f.name) + '</b><br>' + f.w + '×' + f.d + 'cm'; return; }
+    selBar.dataset.selid = f.id; selBar.style.display = 'flex';
+    const pb = 'width:34px;height:34px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--ink);font-size:15px;padding:0;touch-action:none;user-select:none;-webkit-user-select:none';
+    const dirs = [[-1, -1, '↖'], [0, -1, '↑'], [1, -1, '↗'], [-1, 0, '←'], null, [1, 0, '→'], [-1, 1, '↙'], [0, 1, '↓'], [1, 1, '↘']];
+    selBar.innerHTML = '<div class="col" style="flex:1;gap:8px;min-width:0">' +
+      '<span id="pfName" class="s13" style="overflow:hidden;line-height:1.4"><b>' + esc(f.name) + '</b><br>' + f.w + '×' + f.d + 'cm</span>' +
+      '<div class="row" style="gap:6px;flex-wrap:wrap"><button data-pf="rot" style="' + tb + '">回転</button><button data-pf="edit" style="' + tb + '">直す</button><button data-pf="del" style="' + tb + ';color:var(--red)">消す</button></div></div>' +
+      '<div style="display:grid;grid-template-columns:repeat(3,34px);gap:3px;flex-shrink:0" aria-label="少しずつ動かす">' +
+      dirs.map(d => d ? '<button data-mv="' + d[0] + ',' + d[1] + '" aria-label="動かす" style="' + pb + '">' + d[2] + '</button>' : '<span class="s11 sub" style="display:flex;align-items:center;justify-content:center;font-size:9px">5cm</span>').join('') + '</div>';
   }
   selBar.addEventListener('click', e => {
     const b = e.target.closest('[data-pf]'); if (!b) return;
     const f = st.L.furniture.filter(x => x.id === st.sel)[0]; if (!f) return;
     if (b.dataset.pf === 'rot') { f.rot = f.rot ? 0 : 90; draw(); save(); }
-    if (b.dataset.pf === 'del') { st.L.furniture = st.L.furniture.filter(x => x !== f); st.sel = null; draw(); save(); }
-    if (b.dataset.pf === 'edit') furnDialog(f);
+    if (b.dataset.pf === 'del') { selBar.dataset.selid = ''; st.L.furniture = st.L.furniture.filter(x => x !== f); st.sel = null; draw(); save(); }
+    if (b.dataset.pf === 'edit') { selBar.dataset.selid = ''; furnDialog(f); }
   });
+  // 矢印：押すと5cm、押し続けると続けて動く（斜めもOK）
+  let rep = null;
+  const stepMove = (dx, dy) => {
+    const f = st.L.furniture.filter(x => x.id === st.sel)[0]; if (!f || !mmpx()) return;
+    const px = 50 / mmpx(); f.x += dx * px; f.y += dy * px; draw();
+  };
+  const stopRep = () => { if (rep) { clearTimeout(rep.t); clearInterval(rep.i); rep = null; save(); } };
+  selBar.addEventListener('pointerdown', e => {
+    const b = e.target.closest('[data-mv]'); if (!b) return;
+    e.preventDefault(); const p2 = b.dataset.mv.split(',').map(Number);
+    stopRep(); stepMove(p2[0], p2[1]);
+    rep = { t: setTimeout(() => { rep.i = setInterval(() => stepMove(p2[0], p2[1]), 70); }, 350), i: 0 };
+  });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(n => selBar.addEventListener(n, stopRep));
   function furnDialog(f, pre) {
     const isNew = !f, cur = f || pre;
     const inp = 'height:44px;border:1px solid var(--border);border-radius:12px;padding:0 12px;font-size:15px;background:var(--card);color:var(--ink)';
@@ -2478,35 +2499,54 @@ function planView(c, p) {
   // 指の操作：2本指＝拡大、家具を押して動かす＝移動、軽く押す＝点を置く・家具を選ぶ
   let pinch = null, lastTap = 0, down = null;
   const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  // 押した家具や点は、動かすたびに描き直して消えるので、指の動きはその要素そのものに付けて受け取る
+  function holdTarget(tgt) {
+    const mv = ev => {
+      if (ev.touches.length !== 1) return;
+      ev.preventDefault(); ev.stopPropagation();
+      const t = ev.touches[0];
+      if (down && Math.hypot(t.clientX - down.x, t.clientY - down.y) > 6) down.moved = true;
+      if (st.ptDrag != null) { movePt(t.clientX, t.clientY); return; }
+      if (st.drag) { const k = sx(); st.drag.f.x = st.drag.ox + (t.clientX - st.drag.sx) * k; st.drag.f.y = st.drag.oy + (t.clientY - st.drag.sy) * k; st.sel = st.drag.f.id; draw(); }
+    };
+    const end = ev => {
+      tgt.removeEventListener('touchmove', mv); tgt.removeEventListener('touchend', end); tgt.removeEventListener('touchcancel', end);
+      ev.preventDefault(); ev.stopPropagation();
+      const moved = down && down.moved; down = null;
+      if (st.ptDrag != null) { st.ptDrag = null; return; }
+      const dr = st.drag; st.drag = null;
+      if (!dr) return;
+      st.sel = dr.f.id; draw();
+      if (moved) save();
+    };
+    tgt.addEventListener('touchmove', mv, { passive: false });
+    tgt.addEventListener('touchend', end, { passive: false });
+    tgt.addEventListener('touchcancel', end, { passive: false });
+  }
   box.addEventListener('touchstart', e => {
-    if (e.touches.length === 2) { st.drag = null; down = null; pinch = { d: dist(e.touches), z: st.z, cx: (e.touches[0].clientX + e.touches[1].clientX) / 2, cy: (e.touches[0].clientY + e.touches[1].clientY) / 2 }; e.preventDefault(); return; }
+    if (e.touches.length === 2) { st.drag = null; st.ptDrag = null; down = null; pinch = { d: dist(e.touches), z: st.z, cx: (e.touches[0].clientX + e.touches[1].clientX) / 2, cy: (e.touches[0].clientY + e.touches[1].clientY) / 2 }; e.preventDefault(); return; }
     if (e.touches.length !== 1) return;
     const t = e.touches[0], g = e.target.closest && e.target.closest('[data-fid]');
     down = { x: t.clientX, y: t.clientY, moved: false };
     const pt = e.target.closest && e.target.closest('[data-pt]');
-    if (pt && st.mode !== 'view') { st.ptDrag = Number(pt.dataset.pt); e.preventDefault(); return; }
+    if (pt && st.mode !== 'view') { st.ptDrag = Number(pt.dataset.pt); e.preventDefault(); holdTarget(e.target); return; }
     if (g && st.mode === 'view') {
       const f = st.L.furniture.filter(x => x.id === g.dataset.fid)[0];
-      if (f) { st.drag = { f, sx: t.clientX, sy: t.clientY, ox: f.x, oy: f.y }; e.preventDefault(); }
+      if (f) { st.drag = { f, sx: t.clientX, sy: t.clientY, ox: f.x, oy: f.y }; e.preventDefault(); holdTarget(e.target); }
     }
   }, { passive: false });
   box.addEventListener('touchmove', e => {
     if (pinch && e.touches.length === 2) { e.preventDefault(); setZoom(pinch.z * dist(e.touches) / pinch.d, pinch.cx, pinch.cy); return; }
+    if (st.drag || st.ptDrag != null) return;
     const t = e.touches[0];
     if (down && Math.hypot(t.clientX - down.x, t.clientY - down.y) > 8) down.moved = true;
-    if (st.ptDrag != null) { e.preventDefault(); movePt(t.clientX, t.clientY); return; }
-    if (st.drag) { e.preventDefault(); const k = sx(); st.drag.f.x = st.drag.ox + (t.clientX - st.drag.sx) * k; st.drag.f.y = st.drag.oy + (t.clientY - st.drag.sy) * k; st.sel = st.drag.f.id; draw(); }
   }, { passive: false });
   box.addEventListener('touchend', e => {
     if (e.touches.length < 2) pinch = null;
-    if (e.touches.length) return;
-    if (st.ptDrag != null) { st.ptDrag = null; down = null; e.preventDefault(); return; }
-    const dr = st.drag; st.drag = null;
-    if (dr && down && down.moved) { save(); down = null; return; }
+    if (e.touches.length || st.drag || st.ptDrag != null) return;
     if (!down || down.moved) { down = null; return; }
     const ch = e.changedTouches[0]; down = null;
     e.preventDefault();   // あとから来るマウスの代わりの操作（二重の反応）を止める
-    if (dr) { st.sel = dr.f.id; draw(); return; }
     if (st.mode === 'view') {
       const now = Date.now();
       if (now - lastTap < 300) { setZoom(st.z > 1.5 ? 1 : 2.5, ch.clientX, ch.clientY); lastTap = 0; }
