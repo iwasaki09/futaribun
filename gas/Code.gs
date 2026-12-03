@@ -20,7 +20,7 @@ const SHEETS = {
   topups: ['id', 'created_at', 'month', 'person', 'amount', 'by', 'deleted'],
   settings: ['key', 'value'],
   move_items: ['id', 'category', 'name', 'est', 'status', 'chosen', 'memo', 'created_by', 'created_at', 'updated_at', 'room', 'sort'],
-  move_cands: ['id', 'item_id', 'shop', 'name', 'price', 'url', 'memo', 'created_by', 'created_at', 'updated_at'],
+  move_cands: ['id', 'item_id', 'shop', 'name', 'price', 'url', 'memo', 'created_by', 'created_at', 'updated_at', 'size'],
   lv_entries: ['id', 'created_at', 'date', 'store', 'total', 'input_by', 'payer', 'memo', 'deleted', 'updated_at', 'fixed_id', 'pending'],
   lv_items: ['entry_id', 'idx', 'name', 'category', 'amount'],
   lv_marks: ['month', 'key', 'value', 'by', 'updated_at'],
@@ -80,6 +80,7 @@ function route_(b) {
     case 'moveDelete': auth_(b.token); return moveBumped_(() => moveDeleteItem_(b.id));
     case 'candSave': return moveBumped_(() => moveSaveCand_(auth_(b.token), b.cand));
     case 'candDelete': auth_(b.token); return moveBumped_(() => moveDeleteCand_(b.id));
+    case 'candSize': auth_(b.token); return moveBumped_(() => candSize_(b.id));
     case 'candPick': auth_(b.token); return moveBumped_(() => movePick_(b.itemId, b.candId));
     case 'linkInfo': auth_(b.token); return linkInfo_(b.url);
     case 'moveBudget': auth_(b.token); return moveBumped_(() => moveBudget_(b.amount));
@@ -167,7 +168,7 @@ function sheet_(name) {
       const t = now_();
       sh.getRange(2, 1, MOVE_SEED.length, 12).setValues(MOVE_SEED.map((x, i) => [Utilities.getUuid(), '家具家電', x[0], x[1], 'consider', '', x[2], 'k', t, t, '', String(i + 1)]));
     }
-  } else if (name === 'move_items' && sh.getLastColumn() < SHEETS[name].length) {
+  } else if ((name === 'move_items' || name === 'move_cands') && sh.getLastColumn() < SHEETS[name].length) {
     // 列を足したとき：見出しだけ書き足す（既存の行はそのまま）
     sh.getRange(1, 1, 1, SHEETS[name].length).setValues([SHEETS[name]]).setFontWeight('bold');
   }
@@ -791,7 +792,8 @@ function getMove_() {
     if (!r.id) return;
     (cands[r.item_id] = cands[r.item_id] || []).push({
       id: String(r.id), shop: String(r.shop), name: String(r.name), price: num_(r.price),
-      url: String(r.url), memo: String(r.memo), by: String(r.created_by), _row: r._row
+      url: String(r.url), memo: String(r.memo), by: String(r.created_by), _row: r._row,
+      size: sizeVal_(r.size), sizeNone: String(r.size || '') === 'none'
     });
   });
   const items = rows_('move_items').filter(r => r.id).map(r => {
@@ -908,10 +910,13 @@ function moveSaveCand_(person, c) {
       const r = rows_('move_cands').filter(x => x.id && String(x.id) === String(id))[0];
       if (!r) throw new Error('not_found');
       sh.getRange(r._row, 3, 1, 8).setValues([[shop, name, price, url, memo, String(r.created_by), String(r.created_at), now_()]]);
+      // 大きさ：送られてきたらそれにする。リンクが変わったら取り直すために空にする
+      if (c.size !== undefined) sh.getRange(r._row, 11).setValue(sizeIn_(c.size));
+      else if (String(r.url) !== url) sh.getRange(r._row, 11).setValue('');
     } else {
       moveItemRow_(c.itemId); // 品目があるか確かめる
       id = Utilities.getUuid();
-      sh.appendRow([id, String(c.itemId), shop, name, price, url, memo, person, now_(), now_()]);
+      sh.appendRow([id, String(c.itemId), shop, name, price, url, memo, person, now_(), now_(), c.size !== undefined ? sizeIn_(c.size) : '']);
     }
     dirty_('move_cands');
     return getMove_();
@@ -1031,6 +1036,65 @@ function shopFromUrl_(url) {
   return host;
 }
 
+/* ---------- 候補の大きさ（間取り図に置く用）。表には「180×90」（cm）か、取れなかった印「none」を入れる ---------- */
+function sizeVal_(v) {
+  const m = String(v || '').match(/^(\d+)×(\d+)$/);
+  return m ? { w: Number(m[1]), d: Number(m[2]) } : null;
+}
+function sizeIn_(v) {
+  if (v && typeof v === 'object') v = v.w + '×' + v.d;
+  v = String(v || '');
+  if (v === 'none') return v;
+  const m = v.match(/^(\d+)\s*[×x]\s*(\d+)$/);
+  return m && Number(m[1]) > 0 && Number(m[2]) > 0 && Number(m[1]) <= 2000 && Number(m[2]) <= 2000 ? m[1] + '×' + m[2] : '';
+}
+/** 商品ページの文字から幅と奥行き（cm）を探す。見つからなければ null */
+function sizeFromText_(html) {
+  let t = String(html || '').slice(0, 800000).replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ');
+  t = decodeEntities_(t).normalize('NFKC').replace(/\s+/g, ' ');
+  const N = '(\\d{1,4}(?:\\.\\d)?)', U = '\\s*(mm|cm|ミリ|センチ)?';
+  const SEP = '[\\s×xX*・/,、]*';
+  const tries = [
+    new RegExp('(?:W|幅|横幅)\\s*[:：]?\\s*約?\\s*' + N + U + SEP + '(?:D|奥行き?|奥)\\s*[:：]?\\s*約?\\s*' + N + U),
+    new RegExp('(?:外形寸法|本体寸法|本体サイズ|外寸|サイズ|寸法)[^0-9]{0,20}' + N + U + '\\s*[×xX*]\\s*' + N + U + '\\s*[×xX*]\\s*' + N + U)
+  ];
+  for (let i = 0; i < tries.length; i++) {
+    const m = t.match(tries[i]); if (!m) continue;
+    let w = Number(m[1]), d = Number(m[3]);
+    let unit = (m[4] || m[2] || (i === 1 ? m[6] : '') || '').toLowerCase();
+    if (!unit) unit = (w >= 300 || d >= 300) ? 'mm' : 'cm';
+    if (unit === 'mm' || unit === 'ミリ') { w /= 10; d /= 10; }
+    w = Math.round(w); d = Math.round(d);
+    if (w >= 10 && d >= 5 && w <= 600 && d <= 600) return { w: w, d: d };
+  }
+  return null;
+}
+/** 候補のリンクを見に行って大きさを入れる（取れなければ none） */
+function candSize_(id) {
+  const r = rows_('move_cands').filter(x => x.id && String(x.id) === String(id))[0];
+  if (!r) throw new Error('not_found');
+  const url = safeUrl_(r.url);
+  let size = null, reason = '';
+  if (!url) reason = 'no_url';
+  else {
+    const host = (String(url).match(/^https?:\/\/([^\/?#:]+)/i) || [])[1].toLowerCase();
+    if (NO_FETCH.some(d => host === d || host.slice(-(d.length + 1)) === '.' + d)) reason = 'skipped';
+    else {
+      try {
+        const res = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true, headers: {
+          'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
+          'Accept-Language': 'ja,en;q=0.8' } });
+        if (res.getResponseCode() < 400) size = sizeFromText_(decodePage_(res)); else reason = 'http_' + res.getResponseCode();
+      } catch (e) { reason = 'fetch'; console.error('candSize', String(e)); }
+      if (!size && !reason) reason = 'not_found';
+    }
+  }
+  sheet_('move_cands').getRange(r._row, 11).setValue(size ? size.w + '×' + size.d : 'none');
+  dirty_('move_cands');
+  const out = getMove_(); out.sized = { id: String(id), size: size, reason: reason };
+  return out;
+}
+
 // Googleのサーバからの読み込みに応答しない（止まったままになる）お店は取りに行かない
 const NO_FETCH = ['nitori-net.jp', 'nitori.co.jp'];
 
@@ -1040,7 +1104,7 @@ function linkInfo_(url) {
   const shop = shopFromUrl_(url);
   const host = (String(url).match(/^https?:\/\/([^\/?#:]+)/i) || [])[1].toLowerCase();
   if (NO_FETCH.some(d => host === d || host.slice(-(d.length + 1)) === '.' + d)) return { name: '', shop: shop, skipped: true };
-  let name = '';
+  let name = '', size = null;
   try {
     const res = UrlFetchApp.fetch(url, {
       muteHttpExceptions: true, followRedirects: true,
@@ -1049,9 +1113,9 @@ function linkInfo_(url) {
         'Accept-Language': 'ja,en;q=0.8'
       }
     });
-    if (res.getResponseCode() < 400) name = cleanTitle_(titleFromHtml_(decodePage_(res)), shop);
+    if (res.getResponseCode() < 400) { const html = decodePage_(res); name = cleanTitle_(titleFromHtml_(html), shop); size = sizeFromText_(html); }
   } catch (e) { console.error('linkInfo', String(e)); }
-  return { name: name, shop: shop };
+  return { name: name, shop: shop, size: size };
 }
 
 /** ページの文字コード（Shift_JIS・EUC-JPなど）に合わせて読む */
