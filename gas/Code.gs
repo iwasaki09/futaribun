@@ -90,6 +90,8 @@ function route_(b) {
     case 'planDelete': auth_(b.token); return planDelete_();
     case 'planLayout': auth_(b.token); return { layout: jsonSetting_('plan_layout', null) };
     case 'planLayoutSave': auth_(b.token); return planLayoutSave_(b.layout);
+    case 'adminPlanSave': return adminPlanSave_(b.key, b.image, b.mime, b.wmm);
+    case 'adminScale': return adminScale_(b.key, b.wmm);
     case 'moveRooms': auth_(b.token); return moveBumped_(() => moveRooms_(b.names, b.renames, b.tabs));
     case 'feature': auth_(b.token); return setFeature_(b.key, b.on);
     case 'lvMonth': return getLvMonth_(auth_(b.token), b.month);
@@ -1645,16 +1647,51 @@ function planSave_(person, image, mime) {
 /** 縮尺と家具の置き場所（2人で同じものを見る。最後に保存した方が残る） */
 function planLayoutSave_(layout) {
   layout = layout || {};
+  // 古い間取り図のまま開いていた画面からの保存は受け付けない（差し替え後の縮尺を消さないため）
+  const meta = jsonSetting_('plan_meta', null);
+  if (meta && String(layout.ver || '') !== String(meta.ver)) return { layout: jsonSetting_('plan_layout', null), stale: true };
   const f = (Array.isArray(layout.furniture) ? layout.furniture : []).slice(0, 80).map(x => ({
     id: String(x.id || '').slice(0, 40), name: String(x.name || '').slice(0, 20),
     w: Math.max(1, Math.min(2000, Number(x.w) || 0)), d: Math.max(1, Math.min(2000, Number(x.d) || 0)),
     x: Number(x.x) || 0, y: Number(x.y) || 0, rot: Number(x.rot) === 90 ? 90 : 0, c: Number(x.c) || 0 }));
-  const sc = Number(layout.scale);
-  const out = { ver: String(layout.ver || '').slice(0, 20), scale: sc > 0 && sc < 1000 ? sc : 0, furniture: f, at: now_() };
+  const sc = Number(layout.scale), wmm = Number(layout.wmm);
+  const out = { ver: String(layout.ver || '').slice(0, 20), scale: sc > 0 && sc < 1000 ? sc : 0, wmm: wmm > 0 && wmm < 200000 ? wmm : 0, furniture: f, at: now_() };
   const txt = JSON.stringify(out);
   if (txt.length > 45000) throw new Error('too_many');
   setSetting_('plan_layout', txt);
   return { layout: out };
+}
+/** 管理用：Claudeが間取り図の差し替えと縮尺（画像の横幅が実際に何mmか）をまとめて入れる。鍵はスクリプトのプロパティにハッシュだけ置く */
+function adminPlanSave_(key, image, mime, wmm) {
+  const hash = PropertiesService.getScriptProperties().getProperty('ADMIN_HASH');
+  const h = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(key || ''), Utilities.Charset.UTF_8).map(b => ('0' + (b & 255).toString(16)).slice(-2)).join('');
+  if (!hash || h !== hash) throw new Error('not_registered');
+  const r = planSave_('k', image, mime);
+  const old = jsonSetting_('plan_layout', null);
+  const furniture = old && old.furniture ? old.furniture.map(x => Object.assign({}, x, { x: -1, y: -1 })) : [];
+  setSetting_('plan_layout', JSON.stringify({ ver: r.plan.ver, scale: 0, wmm: Number(wmm) || 0, furniture: furniture, at: now_() }));
+  return { plan: r.plan, wmm: Number(wmm) || 0 };
+}
+/** 管理用：今の間取り図に縮尺（画像の横幅が実際に何mmか）だけ入れる。wmm を空にすると今の状態を返すだけ */
+function adminScale_(key, wmm) {
+  const hash = PropertiesService.getScriptProperties().getProperty('ADMIN_HASH');
+  const h = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(key || ''), Utilities.Charset.UTF_8).map(b => ('0' + (b & 255).toString(16)).slice(-2)).join('');
+  if (!hash || h !== hash) throw new Error('not_registered');
+  const meta = jsonSetting_('plan_meta', null);
+  if (!meta) throw new Error('no_plan');
+  const old = jsonSetting_('plan_layout', null);
+  if (!(Number(wmm) > 0)) return { plan: meta, layout: old };
+  const furniture = old && old.furniture ? (old.ver === meta.ver ? old.furniture : old.furniture.map(x => Object.assign({}, x, { x: -1, y: -1 }))) : [];
+  const out = { ver: meta.ver, scale: 0, wmm: Number(wmm), furniture: furniture, at: now_() };
+  setSetting_('plan_layout', JSON.stringify(out));
+  return { plan: meta, layout: out };
+}
+/** エディタで1回だけ実行：管理用の鍵を作ってログに出す（鍵そのものは保存しない） */
+function makeAdminKey() {
+  const key = Utilities.getUuid() + Utilities.getUuid();
+  const h = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, key, Utilities.Charset.UTF_8).map(b => ('0' + (b & 255).toString(16)).slice(-2)).join('');
+  PropertiesService.getScriptProperties().setProperty('ADMIN_HASH', h);
+  Logger.log('ADMIN_KEY ' + key);
 }
 function planDelete_() {
   const sh = sheet_('plan_img'), last = sh.getLastRow();
