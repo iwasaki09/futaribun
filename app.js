@@ -666,7 +666,10 @@ function moveSettings(st) {
       '<button class="icon-btn" style="width:36px;height:36px" aria-label="上へ" data-mrup="' + i + '">' + ICON.up + '</button>' +
       '<button class="icon-btn" style="width:36px;height:36px" aria-label="下へ" data-mrdown="' + i + '">' + ICON.down + '</button>' +
       '<button style="border:none;background:none;color:var(--sub);font-size:12px;height:36px" data-mredit="' + i + '">編集</button></div>').join('') + '</div>' +
-    '<span class="s11 sub" style="padding:0 4px">部屋を消すと、その部屋の品目は「未定」に出ます。</span>';
+    '<span class="s11 sub" style="padding:0 4px">部屋を消すと、その部屋の品目は「未定」に出ます。</span>' +
+    '<h2 class="s12 sub" style="margin:8px 0 0;font-weight:500">候補のサイズ</h2>' +
+    '<button class="btn sm outline" data-act="sizeAll">サイズをまとめて取る</button>' +
+    '<span class="s11 sub" style="padding:0 4px;line-height:1.6">候補のリンクから、幅と奥行きを取ってきます（無料）。ニトリなど取れないお店は、候補の「直す」で手入力かスクショで入れてください。間取り図に家具を置くときに使えます。</span>';
 }
 function roomTabLabel(r) { const t = roomTabs()[r] || ['家具家電', '日用品']; return t.length > 1 ? '家具家電・日用品' : t[0] + 'だけ'; }
 async function saveRooms(list, renames, tabs) {
@@ -998,6 +1001,8 @@ document.addEventListener('click', ev => {
     case 'shortcode': return showShortCode();
     case 'moveAdd': return openMoveEdit(null);
     case 'planOpen': return planOpen();
+    case 'candShot': return candShot();
+    case 'sizeAll': return sizeAll();
     case 'addRoom': return editRoom(-1);
     case 'moveEdit': return openMoveEdit(mvItem());
     case 'moveSave': return saveMoveItem();
@@ -1209,6 +1214,7 @@ function candCard(i, c) {
     '<span style="font-size:14px;font-weight:500;line-height:1.5;word-break:break-all">' + esc(c.name || '（商品名なし）') + '</span></div>' +
     '<span class="b" style="font-size:17px;flex-shrink:0">' + (c.price == null ? '<span class="s13 sub">金額なし</span>' : yen(c.price)) + '</span></div>' +
     (c.memo ? '<span class="s12" style="line-height:1.6;word-break:break-all">' + esc(c.memo) + '</span>' : '') +
+    (c.size ? '<span class="s12">サイズ ' + c.size.w + '×' + c.size.d + 'cm（幅×奥行き）</span>' : c.sizeNone ? '<span class="s11 sub">サイズはリンクから取れませんでした（「直す」で入れられます）</span>' : '') +
     '<span class="s11 sub">登録 ' + esc(nm(c.by)) + '</span>' +
     '<div class="row" style="gap:8px">' +
     (isHttp(c.url) ? '<a href="' + esc(c.url) + '" target="_blank" rel="noopener noreferrer" style="flex:1;height:38px;border-radius:10px;border:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:13px;color:var(--ink);text-decoration:none;background:var(--card)">リンクを開く</a>' : '') +
@@ -1337,8 +1343,8 @@ function delMoveItem() {
 
 /* 候補の追加・修正（リンクを貼ると商品名と店名が入る） */
 function openCand(c) {
-  S.candForm = c ? { id: c.id, url: c.url, name: c.name, shop: c.shop, price: c.price == null ? '' : String(c.price), memo: c.memo, auto: {}, dirty: false, msg: '' }
-    : { id: '', url: '', name: '', shop: '', price: '', memo: '', auto: {}, dirty: false, msg: '' };
+  S.candForm = c ? { id: c.id, url: c.url, name: c.name, shop: c.shop, price: c.price == null ? '' : String(c.price), memo: c.memo, size: c.size ? c.size.w + '×' + c.size.d : '', size0: c.size ? c.size.w + '×' + c.size.d : '', auto: {}, dirty: false, msg: '' }
+    : { id: '', url: '', name: '', shop: '', price: '', memo: '', size: '', size0: '', auto: {}, dirty: false, msg: '' };
   renderCand();
 }
 function renderCand() {
@@ -1355,13 +1361,15 @@ function renderCand() {
     '<div class="card"><div class="field"><label for="cdName" class="s13 sub" style="flex-shrink:0">商品名</label><input id="cdName" maxlength="120" value="' + esc(f.name) + '" placeholder="リンクから自動で入ります"></div>' +
     '<div class="field"><label for="cdShop" class="s13 sub" style="flex-shrink:0">お店</label><input id="cdShop" maxlength="40" value="' + esc(f.shop) + '" placeholder="例：ニトリ"></div>' +
     '<div class="field"><label for="cdPrice" class="s13 sub" style="flex-shrink:0">金額</label><input id="cdPrice" inputmode="numeric" value="' + esc(f.price) + '" placeholder="例：98000（送料・工事費込みで）"></div>' +
-    '<div class="field"><label for="cdMemo" class="s13 sub" style="flex-shrink:0">メモ</label><input id="cdMemo" maxlength="200" value="' + esc(f.memo) + '" placeholder="例：5年保証つき"></div></div>' +
+    '<div class="field"><label for="cdMemo" class="s13 sub" style="flex-shrink:0">メモ</label><input id="cdMemo" maxlength="200" value="' + esc(f.memo) + '" placeholder="例：5年保証つき"></div>' +
+    '<div class="field"><label for="cdSize" class="s13 sub" style="flex-shrink:0">サイズ</label><input id="cdSize" value="' + esc(f.size) + '" placeholder="幅×奥行き cm（リンクから自動）">' +
+    '<button data-act="candShot" aria-label="スクショから大きさを読み取る" style="flex-shrink:0;width:36px;height:36px;border:1px solid var(--border);border-radius:10px;background:var(--card);display:flex;align-items:center;justify-content:center">' + ICON.photo + '</button></div></div>' +
     '<span class="s11 sub" style="line-height:1.6">金額は自動では入りません。ページを見て入れてください。</span>' +
     '</div><div class="foot"' + (f.id ? ' style="display:grid;grid-template-columns:1fr 2fr;gap:8px"' : '') + '>' +
     (f.id ? '<button class="btn sm danger" data-act="candDel">削除</button>' : '') +
     '<button class="btn ' + (f.id ? 'sm ' : '') + 'primary" data-act="candSave">保存する</button></div>' + tabs('move') + '</div>';
   const bind = (id, key, clean) => $app.querySelector('#' + id).addEventListener('input', e => { f[key] = clean ? clean(e.target.value) : e.target.value; f.dirty = true; });
-  bind('cdName', 'name'); bind('cdShop', 'shop'); bind('cdMemo', 'memo'); bind('cdPrice', 'price', v => v.replace(/[^\d]/g, ''));
+  bind('cdName', 'name'); bind('cdShop', 'shop'); bind('cdMemo', 'memo'); bind('cdSize', 'size'); bind('cdPrice', 'price', v => v.replace(/[^\d]/g, ''));
   const u = $app.querySelector('#cdUrl');
   u.addEventListener('input', () => { f.url = u.value; f.dirty = true; });
   u.addEventListener('change', () => fetchLink());
@@ -1402,8 +1410,8 @@ async function fetchLink() {
     r = await Promise.race([api('linkInfo', { url }), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 25000))]);
   } catch (e) { r = null; }
   if (S.candForm !== f || S.screen !== 'moveCand' || f.url !== url) return;
-  if (r) { put('name', 'cdName', r.name); put('shop', 'cdShop', r.shop); }
-  if (r && r.name) say('商品名を入れました。違っていたら直してください');
+  if (r) { put('name', 'cdName', r.name); put('shop', 'cdShop', r.shop); if (r.size) put('size', 'cdSize', r.size.w + '×' + r.size.d); }
+  if (r && r.name) say('商品名' + (r.size ? 'とサイズ' : '') + 'を入れました。違っていたら直してください');
   else if (shared) say('貼った文から商品名を入れました。違っていたら直してください');
   else if (r && r.skipped) say('このお店は商品名を自動で取れません。手で入れてください');
   else say('商品名を取れませんでした。手で入れてください');
@@ -1414,16 +1422,20 @@ function saveCand() {
   if (url && !isHttp(url)) { toast('リンクの形が正しくありません'); return; }
   if (!f.name.trim() && !url && !f.shop.trim()) { toast('リンクか商品名を入れてください'); return; }
   const price = f.price === '' ? null : Math.round(Number(f.price));
+  const sz = String(f.size || '').trim() ? parseSize(f.size) : null;
+  if (String(f.size || '').trim() && !sz) { toast('サイズは「180×90」のように入れてください'); return; }
+  const sizeOut = sz ? sz.w + '×' + sz.d : '';
   const vals = { url, name: f.name.trim(), shop: f.shop.trim(), price, memo: f.memo.trim() };
+  if (sizeOut !== f.size0 || !f.id) { vals.size = sz; vals.sizeNone = false; }
   const label = '「' + (vals.name || vals.shop || i.name) + '」の候補の' + (f.id ? '修正' : '追加');
   if (f.id) {
     const c = i.cands.filter(x => x.id === f.id)[0]; if (c) Object.assign(c, vals);
     mvRecalc(S.move);
-    mvSend('candSave', { cand: { id: f.id, itemId: i.id, url, name: f.name, shop: f.shop, price: f.price, memo: f.memo } }, label);
+    mvSend('candSave', { cand: Object.assign({ id: f.id, itemId: i.id, url, name: f.name, shop: f.shop, price: f.price, memo: f.memo }, sizeOut !== f.size0 ? { size: sizeOut } : {}) }, label);
   } else {
     i.cands.push(Object.assign({ id: mvTmpId(), by: S.me }, vals));
     mvRecalc(S.move);
-    mvSend('candSave', { cand: { itemId: i.id, url, name: f.name, shop: f.shop, price: f.price, memo: f.memo } }, label);
+    mvSend('candSave', { cand: { itemId: i.id, url, name: f.name, shop: f.shop, price: f.price, memo: f.memo, size: sizeOut } }, label);
   }
   toast('保存しました'); S.candForm = null; go('moveItem');
 }
@@ -2164,6 +2176,46 @@ function calClick(ds) {
 }
 
 /* ---------- 引っ越し：間取り図（見るだけ。画像は表に入れて2人で共有） ---------- */
+/** 候補の大きさをスクショから読む（1回1〜2円） */
+function candShot() {
+  const f = S.candForm; if (!f) return;
+  const fi = document.createElement('input'); fi.type = 'file'; fi.accept = 'image/*';
+  fi.onchange = async () => {
+    const file = fi.files && fi.files[0]; if (!file) return;
+    loading('大きさを読み取っています');
+    try {
+      const img = await shrink(file); const r = await api('readSize', { image: img.data, mime: img.mime });
+      closeDialog(); f.size = r.w + '×' + r.d; f.dirty = true;
+      const el = $app.querySelector('#cdSize'); if (el) el.value = f.size;
+      toast('サイズを入れました' + (r.h ? '（高さ ' + r.h + 'cm）' : '') + '。違っていたら直してください');
+    } catch (e) { closeDialog(); toast(String(e.message) === 'unreadable' ? '大きさが読み取れませんでした。手で入れてください' : errMsg(e)); }
+  };
+  fi.click();
+}
+/** リンクのある候補の大きさを、まとめて取りに行く（1件ずつ。お店によっては1件10秒ほど） */
+async function sizeAll() {
+  const d0 = S.move || cacheGet('move'); if (!d0) return;
+  const list = [];
+  d0.items.forEach(i => i.cands.forEach(c => { if (isHttp(c.url) && !c.size && !c.sizeNone && !/^tmp_/.test(c.id)) list.push({ item: i.name, c }); }));
+  if (!list.length) { toast('サイズを取りに行く候補はありません（リンクのない候補は手で入れてください）'); return; }
+  let stop = false, got = 0, miss = [];
+  const d = dialog('<div class="spin"></div><div class="b s15" id="szT" style="text-align:center">サイズを取っています 0/' + list.length + '</div><div class="s12 sub" style="text-align:center">お店によっては1件10秒ほどかかります</div><button class="btn sm ghost" id="szStop">途中でやめる</button>');
+  d.querySelector('#szStop').onclick = () => { stop = true; };
+  for (let k = 0; k < list.length && !stop; k++) {
+    try {
+      const r = await api('candSize', { id: list[k].c.id });
+      S.move = r; cacheSet('move', r);
+      if (r.sized && r.sized.size) got++; else miss.push(list[k].item + '（' + (list[k].c.shop || 'お店未入力') + '）');
+    } catch (e) { miss.push(list[k].item + '（' + (list[k].c.shop || '') + '）'); }
+    const t = document.getElementById('szT'); if (t) t.textContent = 'サイズを取っています ' + (k + 1) + '/' + list.length;
+  }
+  closeDialog();
+  const dd = dialog('<div class="b s15">サイズを ' + got + '件 取りました</div>' +
+    (miss.length ? '<div class="s12 sub" style="line-height:1.6">取れなかった候補（ニトリなど）は、候補の「直す」から手で入れるか、スクショで読み取ってください：<br>' + miss.slice(0, 12).map(esc).join('<br>') + (miss.length > 12 ? '<br>ほか' + (miss.length - 12) + '件' : '') + '</div>' : '') +
+    '<button class="btn sm primary" id="ok">閉じる</button>');
+  dd.querySelector('#ok').onclick = closeDialog;
+  if (S.screen === 'move') drawMove();
+}
 function planMeta() { return S.settings && S.settings.move && S.settings.move.plan; }
 function planBtn() {
   const p = planMeta();
@@ -2191,7 +2243,7 @@ function planPick() {
 }
 function closePlan() { const v = document.getElementById('planv'); if (v) v.remove(); }
 async function planOpen() {
-  const p = planMeta();
+  let p = planMeta();
   if (!p) return planPick();
   let c = null; try { c = JSON.parse(lsGet('fb_plan') || 'null'); } catch (e) {}
   if (!c || c.ver !== p.ver) {
@@ -2201,6 +2253,7 @@ async function planOpen() {
       closeDialog();
       if (!r.plan) { S.settings.move.plan = null; cacheSet('settings', S.settings); toast('間取り図は消されています'); if (S.screen === 'move') drawMove(); return; }
       c = { ver: r.plan.ver, data: r.data, mime: r.plan.mime };
+      if (r.plan.ver !== p.ver) { p = r.plan; S.settings.move.plan = p; cacheSet('settings', S.settings); }
       try { lsSet('fb_plan', JSON.stringify(c)); } catch (e) {}
     } catch (e) { closeDialog(); toast(errMsg(e)); return; }
   }
@@ -2239,18 +2292,18 @@ function planView(c, p) {
     '<div id="pvSel" style="display:none;padding:8px 12px;gap:8px;border-top:1px solid var(--line);background:var(--card)"></div>' +
     '<div style="display:flex;gap:8px;padding:8px 12px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--card)">' +
     '<button id="pvMeasure" style="' + tb + ';flex:1">ものさし</button>' +
-    '<button id="pvFurn" style="' + tb + ';flex:1">家具を置く</button>' +
-    '<button id="pvScale" style="' + tb + ';flex:1">縮尺</button></div>';
+    '<button id="pvFurn" style="' + tb + ';flex:1">家具を置く</button></div>';
   document.body.appendChild(v); enterSub();
   const box = v.querySelector('#pvBox'), wrap = v.querySelector('#pvWrap'), img = v.querySelector('#pvImg'), svg = v.querySelector('#pvSvg');
   const hint = v.querySelector('#pvHint'), selBar = v.querySelector('#pvSel');
   const st = { z: 1, mode: 'view', pts: [], sel: null, L: null, W: 0, H: 0, drag: null, saveT: 0 };
   // 縮尺と家具：まず手元の写し、あとで最新を取り直す
-  const fresh = l => (l && l.ver === p.ver) ? l : { ver: p.ver, scale: 0, furniture: l ? (l.furniture || []).map(f => Object.assign({}, f, { x: -1, y: -1 })) : [] };
+  const fresh = l => (l && l.ver === p.ver) ? l : { ver: p.ver, scale: 0, wmm: 0, furniture: l ? (l.furniture || []).map(f => Object.assign({}, f, { x: -1, y: -1 })) : [] };
   try { st.L = fresh(JSON.parse(lsGet('fb_layout') || 'null')); } catch (e) { st.L = fresh(null); }
   const setHint = t => { hint.textContent = t; };
   const modeHint = () => setHint(st.mode === 'measure' ? '測りたい2点を順に押してください' : st.mode === 'calib' ? '長さの分かっている壁の両はしを順に押してください' : '2本指で拡大・ダブルタップで切り替え');
-  const sx = () => st.W / img.getBoundingClientRect().width;          // 画面の1pxが元画像の何pxか
+  const sx = () => st.W / img.getBoundingClientRect().width;
+  const mmpx = () => st.L.wmm && st.W ? st.L.wmm / st.W : (st.L.scale || 0);   // 元画像の1pxが何mmか
   const toN = (cx, cy) => { const r = img.getBoundingClientRect(); return { x: (cx - r.left) * st.W / r.width, y: (cy - r.top) * st.H / r.height }; };
   function setZoom(nz, cx, cy) {
     nz = Math.max(1, Math.min(6, nz));
@@ -2269,9 +2322,9 @@ function planView(c, p) {
     if (!st.W) return;
     const k = sx(), fs = 13 * k, sw = 2 * k;
     let h = '';
-    if (st.L.scale) st.L.furniture.forEach((f, i) => {
+    if (mmpx()) st.L.furniture.forEach((f, i) => {
       if (f.x < 0) { f.x = box.scrollLeft * k + box.clientWidth * k / 2; f.y = box.scrollTop * k + box.clientHeight * k / 2; }
-      const w = (f.rot ? f.d : f.w) * 10 / st.L.scale, d = (f.rot ? f.w : f.d) * 10 / st.L.scale, col = FURN_COLOR[f.c % FURN_COLOR.length], on = st.sel === f.id;
+      const w = (f.rot ? f.d : f.w) * 10 / mmpx(), d = (f.rot ? f.w : f.d) * 10 / mmpx(), col = FURN_COLOR[f.c % FURN_COLOR.length], on = st.sel === f.id;
       h += '<g data-fid="' + esc(f.id) + '" style="cursor:move">' +
         '<rect x="' + (f.x - w / 2) + '" y="' + (f.y - d / 2) + '" width="' + w + '" height="' + d + '" fill="' + col + '" fill-opacity="0.35" stroke="' + col + '" stroke-width="' + (on ? sw * 2 : sw) + '"' + (on ? ' stroke-dasharray="' + 6 * k + ' ' + 3 * k + '"' : '') + '/>' +
         '<text x="' + f.x + '" y="' + (f.y - fs * 0.15) + '" font-size="' + fs + '" text-anchor="middle" fill="#222" style="pointer-events:none">' + esc(f.name) + '</text>' +
@@ -2282,8 +2335,8 @@ function planView(c, p) {
       h += st.pts.map(q => '<circle cx="' + q.x + '" cy="' + q.y + '" r="' + 6 * k + '" fill="' + col + '"/>').join('');
       if (b) {
         h += '<line x1="' + a.x + '" y1="' + a.y + '" x2="' + b.x + '" y2="' + b.y + '" stroke="' + col + '" stroke-width="' + sw * 1.5 + '"/>';
-        if (st.mode === 'measure' && st.L.scale) {
-          const t = lenText(Math.hypot(b.x - a.x, b.y - a.y) * st.L.scale), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+        if (st.mode === 'measure' && mmpx()) {
+          const t = lenText(Math.hypot(b.x - a.x, b.y - a.y) * mmpx()), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
           h += '<rect x="' + (mx - fs * 3) + '" y="' + (my - fs * 2.2) + '" width="' + fs * 6 + '" height="' + fs * 1.6 + '" rx="' + 4 * k + '" fill="' + col + '"/>' +
             '<text x="' + mx + '" y="' + (my - fs * 0.95) + '" font-size="' + fs * 1.05 + '" text-anchor="middle" fill="#fff" font-weight="700">' + t + '</text>';
         }
@@ -2310,7 +2363,8 @@ function planView(c, p) {
     const isNew = !f, cur = f || pre;
     const inp = 'height:44px;border:1px solid var(--border);border-radius:12px;padding:0 12px;font-size:15px;background:var(--card);color:var(--ink)';
     const d = dialog('<div class="b s15">' + (isNew ? '家具・家電を置く' : '家具・家電を直す') + '</div>' +
-      (isNew ? '<button class="btn sm outline" id="fshot">' + ICON.photo + ' スクショから大きさを読み取る</button>' +
+      (isNew ? '<button class="btn sm primary" id="fitem">引っ越しの品目から選ぶ</button>' +
+        '<button class="btn sm outline" id="fshot">' + ICON.photo + ' スクショから大きさを読み取る</button>' +
         '<span class="s11 sub" style="line-height:1.5;margin-top:-4px">商品ページの「サイズ」の所を撮ったスクショを選ぶと、名前と大きさが入ります</span>' +
         '<div style="display:flex;flex-wrap:wrap;gap:6px">' + FURN_PRESET.map((q, i) => '<button data-pre="' + i + '" style="height:30px;padding:0 10px;border:1px solid var(--border);border-radius:15px;background:var(--card);color:var(--ink);font-size:12px">' + q[0] + '</button>').join('') + '</div>' : '') +
       '<input id="fnm" maxlength="20" value="' + esc(cur ? cur.name : '') + '" placeholder="名前（例：ソファ）" style="' + inp + '">' +
@@ -2318,6 +2372,24 @@ function planView(c, p) {
       '<span class="s11 sub" style="line-height:1.5;margin-top:-4px">cmで入れます。商品ページの「W1800×D900×H750mm」のような文字を貼り付けてもOK</span>' +
       '<button class="btn sm primary" id="ok">' + (isNew ? '置く' : '保存') + '</button><button class="btn sm ghost" id="no">やめる</button>');
     d.querySelectorAll('[data-pre]').forEach(b => b.onclick = () => { const q = FURN_PRESET[Number(b.dataset.pre)]; d.querySelector('#fnm').value = q[0]; d.querySelector('#fsz').value = q[1] + '×' + q[2]; });
+    if (isNew) d.querySelector('#fitem').onclick = () => {
+      const mv = S.move || cacheGet('move');
+      const rows = [];
+      (mv ? mv.items : []).forEach(i => i.cands.forEach(c => { if (c.size) rows.push({ i, c }); }));
+      if (!rows.length) { toast('サイズの入った候補がまだありません。引っ越しの設定の「サイズをまとめて取る」か、候補の「直す」で入れてください'); return; }
+      const pk = dialog('<div class="b s15">どれを置きますか？</div><div class="col" style="gap:6px;max-height:55vh;overflow-y:auto">' +
+        rows.map((r, k) => '<button data-pk="' + k + '" style="text-align:left;border:1px solid var(--border);border-radius:12px;background:var(--card);color:var(--ink);padding:8px 12px;display:flex;flex-direction:column;gap:2px">' +
+          '<span class="b s13">' + esc(r.i.name) + (r.i.chosen === r.c.id ? ' <span style="font-size:10px;color:#fff;background:var(--k);border-radius:6px;padding:1px 5px">これにした</span>' : '') + '</span>' +
+          '<span class="s11 sub" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc((r.c.shop ? r.c.shop + '・' : '') + (r.c.name || '')) + '</span>' +
+          '<span class="s12">' + r.c.size.w + '×' + r.c.size.d + 'cm</span></button>').join('') + '</div><button class="btn sm ghost" id="pkno">やめる</button>');
+      pk.querySelector('#pkno').onclick = () => { closeDialog(); furnDialog(null); };
+      pk.querySelectorAll('[data-pk]').forEach(b => b.onclick = () => {
+        const r = rows[Number(b.dataset.pk)]; closeDialog();
+        const nf = { id: 'f' + Date.now().toString(36), name: r.i.name.slice(0, 20), w: r.c.size.w, d: r.c.size.d, x: -1, y: -1, rot: 0, c: st.L.furniture.length };
+        st.L.furniture.push(nf); st.sel = nf.id; setMode('view'); draw(); save();
+        toast(r.i.name + 'を置きました。押したまま動かせます');
+      });
+    };
     if (isNew) d.querySelector('#fshot').onclick = () => {
       const fi = document.createElement('input'); fi.type = 'file'; fi.accept = 'image/*';
       fi.onchange = async () => {
@@ -2348,13 +2420,11 @@ function planView(c, p) {
   function setMode(m) {
     st.mode = m; st.pts = [];
     v.querySelector('#pvMeasure').style.borderColor = m === 'measure' ? 'var(--k)' : '';
-    v.querySelector('#pvScale').style.borderColor = m === 'calib' ? 'var(--k)' : '';
     modeHint(); draw();
   }
-  const needScale = () => { if (st.L.scale) return false; toast('先に「縮尺」で、長さの分かっている壁を1か所なぞってください'); setMode('calib'); return true; };
+  const needScale = () => { if (mmpx()) return false; toast('この間取り図はまだ縮尺の準備ができていません。準備できるまでお待ちください'); return true; };
   v.querySelector('#pvMeasure').onclick = () => { if (needScale()) return; setMode(st.mode === 'measure' ? 'view' : 'measure'); };
   v.querySelector('#pvFurn').onclick = () => { if (needScale()) return; furnDialog(null); };
-  v.querySelector('#pvScale').onclick = () => setMode(st.mode === 'calib' ? 'view' : 'calib');
   function tapAt(cx, cy) {
     const q = toN(cx, cy);
     if (st.mode === 'view') return;
@@ -2369,7 +2439,7 @@ function planView(c, p) {
       d.querySelector('#no').onclick = () => { closeDialog(); st.pts = []; draw(); };
       d.querySelector('#ok').onclick = () => {
         const mm = Number(d.querySelector('#cmm').value.replace(/[^\d.]/g, '')); if (!(mm > 0)) return;
-        closeDialog(); st.L.scale = mm / px; st.L.ver = p.ver; setMode('view'); save();
+        closeDialog(); st.L.wmm = mm / px * st.W; st.L.scale = 0; st.L.ver = p.ver; setMode('view'); save();
         toast('縮尺を決めました。ものさしと家具が使えます');
       };
     }
@@ -2434,8 +2504,9 @@ function planView(c, p) {
   box.addEventListener('dblclick', e => { if (st.mode === 'view' && !e.target.closest('[data-fid]')) setZoom(st.z > 1.5 ? 1 : 2.5, e.clientX, e.clientY); });
   v.querySelector('#pvClose').onclick = () => history.back();
   v.querySelector('#pvMenu').onclick = () => {
-    const d = dialog('<div class="b s15">間取り図</div><span class="s12 sub" style="line-height:1.6">差し替えると、縮尺は決め直しになります（置いた家具は残ります）</span><button class="btn sm primary" id="rep">別の画像に差し替える</button><button class="btn sm danger" id="rm">間取り図を消す</button><button class="btn sm ghost" id="no">やめる</button>');
+    const d = dialog('<div class="b s15">間取り図</div><span class="s12 sub" style="line-height:1.6">差し替えると、縮尺は決め直しになります（置いた家具は残ります）</span><button class="btn sm primary" id="rep">別の画像に差し替える</button><button class="btn sm outline" id="cal">縮尺をやり直す</button><button class="btn sm danger" id="rm">間取り図を消す</button><button class="btn sm ghost" id="no">やめる</button>');
     d.querySelector('#no').onclick = closeDialog;
+    d.querySelector('#cal').onclick = () => { closeDialog(); setMode('calib'); };
     d.querySelector('#rep').onclick = () => { closeDialog(); planPick(); };
     d.querySelector('#rm').onclick = async () => {
       loading('消しています');
