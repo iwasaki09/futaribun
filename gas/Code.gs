@@ -1076,14 +1076,16 @@ function candSize_(id) {
   if (!url) reason = 'no_url';
   else {
     const host = (String(url).match(/^https?:\/\/([^\/?#:]+)/i) || [])[1].toLowerCase();
-    if (NO_FETCH.some(d => host === d || host.slice(-(d.length + 1)) === '.' + d)) reason = 'skipped';
+    if (NO_FETCH.some(d => host === d || host.slice(-(d.length + 1)) === '.' + d) || slowHost_(host)) reason = 'skipped';
     else {
+      const t0 = Date.now();
       try {
         const res = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true, headers: {
           'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
           'Accept-Language': 'ja,en;q=0.8' } });
         if (res.getResponseCode() < 400) size = sizeFromText_(decodePage_(res)); else reason = 'http_' + res.getResponseCode();
       } catch (e) { reason = 'fetch'; console.error('candSize', String(e)); }
+      if (Date.now() - t0 > 18000) markSlowHost_(host);   // 返事が遅いお店は次から取りに行かない
       if (!size && !reason) reason = 'not_found';
     }
   }
@@ -1093,6 +1095,13 @@ function candSize_(id) {
   return out;
 }
 
+/** 返事が18秒以上かかったお店（スクリプトのプロパティに覚えておく） */
+function slowHost_(host) { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('SLOW_HOSTS') || '[]').indexOf(host) >= 0; } catch (e) { return false; } }
+function markSlowHost_(host) {
+  const p = PropertiesService.getScriptProperties();
+  let a = []; try { a = JSON.parse(p.getProperty('SLOW_HOSTS') || '[]'); } catch (e) {}
+  if (a.indexOf(host) < 0) { a.push(host); p.setProperty('SLOW_HOSTS', JSON.stringify(a.slice(-50))); }
+}
 // Googleのサーバからの読み込みに応答しない（止まったままになる）お店は取りに行かない
 const NO_FETCH = ['nitori-net.jp', 'nitori.co.jp'];
 
