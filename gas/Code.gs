@@ -63,6 +63,7 @@ function route_(b) {
     case 'save': return bumped_(saveEntry_(auth_(b.token), b.entry));
     case 'delete': auth_(b.token); return bumped_(deleteEntry_(b.id));
     case 'read': auth_(b.token); return readReceipt_(b.image, b.mime, b.kind);
+    case 'readSize': auth_(b.token); return readSize_(b.image, b.mime);
     case 'draft': auth_(b.token); return getDraft_(b.id);
     case 'putDraft': auth_(b.token); return putDraft_(b.draft);
     case 'settings': auth_(b.token); return getSettings_();
@@ -87,6 +88,8 @@ function route_(b) {
     case 'plan': auth_(b.token); return planGet_();
     case 'planSave': return planSave_(auth_(b.token), b.image, b.mime);
     case 'planDelete': auth_(b.token); return planDelete_();
+    case 'planLayout': auth_(b.token); return { layout: jsonSetting_('plan_layout', null) };
+    case 'planLayoutSave': auth_(b.token); return planLayoutSave_(b.layout);
     case 'moveRooms': auth_(b.token); return moveBumped_(() => moveRooms_(b.names, b.renames, b.tabs));
     case 'feature': auth_(b.token); return setFeature_(b.key, b.on);
     case 'lvMonth': return getLvMonth_(auth_(b.token), b.month);
@@ -624,6 +627,43 @@ function readReceipt_(base64, mime, kind) {
   try { r = JSON.parse(m[0]); } catch (e) { throw new Error('unreadable'); }
   if (!r.ok || !r.lines || !r.lines.length) throw new Error('unreadable');
   return allocate_(r, cats);
+}
+
+/** 家具・家電の商品ページやカタログのスクショから、名前と大きさ（cm）を読む（間取り図に置く用） */
+function readSize_(base64, mime) {
+  if (!base64) throw new Error('no_image');
+  const props = PropertiesService.getScriptProperties();
+  const key = props.getProperty('CLAUDE_API_KEY');
+  if (!key) throw new Error('no_api_key');
+  const model = props.getProperty('CLAUDE_MODEL') || 'claude-sonnet-5-5';
+  const prompt = [
+    'この画像は家具・家電の商品ページ、カタログ、仕様表、メモなどのスクリーンショットです。商品の外形サイズを読み取ってJSONだけを返してください（前後に説明を書かない）。',
+    '形式: {"ok":true,"name":"短い名前","w":幅,"d":奥行き,"h":高さ}  数値はすべてcm（小数1桁まで）',
+    '- name は「ソファ」「冷蔵庫」「ダイニングテーブル」のような短い名前（10文字以内）',
+    '- mm表記ならcmに直す。W×D×Hや「幅×奥行×高さ」の順を使う。3つの数字だけなら幅×奥行×高さとみなす',
+    '- サイズ違いが複数あるときは、選ばれている（強調されている）ものか、一番上のもの',
+    '- 梱包サイズではなく本体のサイズ。高さが分からなければ h は null',
+    '- 大きさが読み取れなければ {"ok":false} だけを返す'
+  ].join('\n');
+  const res = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', {
+    method: 'post', muteHttpExceptions: true, contentType: 'application/json',
+    headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' },
+    payload: JSON.stringify({ model: model, max_tokens: 300, messages: [{ role: 'user', content: [
+      { type: 'image', source: { type: 'base64', media_type: mime || 'image/jpeg', data: base64 } },
+      { type: 'text', text: prompt }
+    ] }] })
+  });
+  const code = res.getResponseCode();
+  if (code !== 200) {
+    console.error('claude_api', code, res.getContentText().slice(0, 500));
+    throw new Error(code === 401 ? 'api_key_invalid' : (code === 400 && /credit/i.test(res.getContentText()) ? 'api_no_credit' : 'api_error'));
+  }
+  const text = JSON.parse(res.getContentText()).content.map(c => c.text || '').join('');
+  const m = text.match(/\{[\s\S]*\}/);
+  let r; try { r = JSON.parse(m ? m[0] : 'null'); } catch (e) { r = null; }
+  const w = Number(r && r.w), d = Number(r && r.d);
+  if (!r || !r.ok || !(w > 0) || !(d > 0)) throw new Error('unreadable');
+  return { name: String(r.name || '家具').slice(0, 20), w: Math.round(w), d: Math.round(d), h: Number(r.h) > 0 ? Math.round(Number(r.h)) : null };
 }
 
 /** 割引・税・送料を各品目に割り振り、品目の合計＝支払額にそろえる（最大剰余法） */
@@ -1601,6 +1641,20 @@ function planSave_(person, image, mime) {
     setSetting_('plan_meta', JSON.stringify(meta));
     return { plan: meta };
   } finally { lock.releaseLock(); }
+}
+/** 縮尺と家具の置き場所（2人で同じものを見る。最後に保存した方が残る） */
+function planLayoutSave_(layout) {
+  layout = layout || {};
+  const f = (Array.isArray(layout.furniture) ? layout.furniture : []).slice(0, 80).map(x => ({
+    id: String(x.id || '').slice(0, 40), name: String(x.name || '').slice(0, 20),
+    w: Math.max(1, Math.min(2000, Number(x.w) || 0)), d: Math.max(1, Math.min(2000, Number(x.d) || 0)),
+    x: Number(x.x) || 0, y: Number(x.y) || 0, rot: Number(x.rot) === 90 ? 90 : 0, c: Number(x.c) || 0 }));
+  const sc = Number(layout.scale);
+  const out = { ver: String(layout.ver || '').slice(0, 20), scale: sc > 0 && sc < 1000 ? sc : 0, furniture: f, at: now_() };
+  const txt = JSON.stringify(out);
+  if (txt.length > 45000) throw new Error('too_many');
+  setSetting_('plan_layout', txt);
+  return { layout: out };
 }
 function planDelete_() {
   const sh = sheet_('plan_img'), last = sh.getLastRow();
