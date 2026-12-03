@@ -2206,42 +2206,235 @@ async function planOpen() {
   }
   planView(c, p);
 }
+/* 間取り図：見る・ものさし・家具を置く
+   座標はすべて画像の元の大きさ（px）で持つ。縮尺 scale は「1px が何mmか」 */
+const FURN_PRESET = [['シングルベッド', 97, 195], ['セミダブル', 120, 195], ['ダブルベッド', 140, 195], ['ソファ2人', 160, 85], ['ソファ3人', 200, 90],
+  ['ダイニング', 135, 80], ['テレビ台', 150, 40], ['冷蔵庫', 65, 70], ['洗濯機', 60, 65], ['デスク', 120, 60], ['本棚', 90, 30]];
+const FURN_COLOR = ['#5B93F0', '#F0A060', '#5BBF8A', '#C77DDB', '#E57373', '#4DB6AC'];
+function lenText(mm) { return mm >= 1000 ? '約' + (mm / 1000).toFixed(2) + 'm' : '約' + Math.round(mm / 10) + 'cm'; }
+/** 「200×90」「W1800×D900×H750mm」「幅120 奥行き60」などから幅と奥行き（cm）を取り出す */
+function parseSize(t) {
+  t = String(t || '').normalize('NFKC');
+  const mm = /mm|ミリ/i.test(t) && !/cm|センチ/i.test(t);
+  const num = re => { const m = t.match(re); return m ? Number(m[1]) : null; };
+  let w = num(/(?:W|幅)\s*[:：]?\s*(\d+(?:\.\d+)?)/i), d = num(/(?:D|奥行き?|奥)\s*[:：]?\s*(\d+(?:\.\d+)?)/i);
+  if (w == null || d == null) { const ns = (t.match(/\d+(?:\.\d+)?/g) || []).map(Number); if (ns.length < 2) return null; w = ns[0]; d = ns[1]; }
+  if (mm) { w /= 10; d /= 10; }
+  w = Math.round(w); d = Math.round(d);
+  return w > 0 && d > 0 && w <= 2000 && d <= 2000 ? { w, d } : null;
+}
 function planView(c, p) {
   closePlan();
   const v = document.createElement('div'); v.id = 'planv';
   v.style.cssText = 'position:fixed;inset:0;z-index:25;background:var(--bg);display:flex;flex-direction:column';
+  const tb = 'height:36px;padding:0 12px;border:1px solid var(--border);border-radius:18px;background:var(--card);color:var(--ink);font-size:13px;flex-shrink:0';
   v.innerHTML = '<div class="between" style="padding:calc(8px + env(safe-area-inset-top)) 12px 8px;gap:8px;border-bottom:1px solid var(--line)">' +
-    '<button id="pvClose" style="height:36px;padding:0 14px;border:1px solid var(--border);border-radius:18px;background:var(--card);color:var(--ink);font-size:14px">閉じる</button>' +
-    '<span class="s11 sub" style="flex:1;text-align:center">2本指で拡大・ダブルタップで切り替え</span>' +
-    '<button id="pvMenu" style="height:36px;padding:0 14px;border:1px solid var(--border);border-radius:18px;background:var(--card);color:var(--ink);font-size:14px">差し替え</button></div>' +
+    '<button id="pvClose" style="' + tb + '">閉じる</button>' +
+    '<span id="pvHint" class="s11 sub" style="flex:1;text-align:center;line-height:1.4">2本指で拡大・ダブルタップで切り替え</span>' +
+    '<button id="pvMenu" style="' + tb + '">差し替え</button></div>' +
     '<div id="pvBox" style="flex:1;overflow:auto;-webkit-overflow-scrolling:touch;touch-action:pan-x pan-y;background:#fff">' +
-    '<img id="pvImg" alt="間取り図" src="data:' + c.mime + ';base64,' + c.data + '" style="display:block;width:100%;height:auto;max-width:none"></div>' +
-    '<div class="s11 sub" style="padding:6px 12px calc(6px + env(safe-area-inset-bottom));text-align:center">登録 ' + esc(nm(p.by)) + '・' + esc(String(p.at).slice(0, 10)) + '</div>';
+    '<div id="pvWrap" style="position:relative;width:100%">' +
+    '<img id="pvImg" alt="間取り図" src="data:' + c.mime + ';base64,' + c.data + '" style="display:block;width:100%;height:auto;max-width:none;user-select:none;-webkit-user-select:none" draggable="false">' +
+    '<svg id="pvSvg" style="position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible" xmlns="http://www.w3.org/2000/svg"></svg></div></div>' +
+    '<div id="pvSel" style="display:none;padding:8px 12px;gap:8px;border-top:1px solid var(--line);background:var(--card)"></div>' +
+    '<div style="display:flex;gap:8px;padding:8px 12px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--card)">' +
+    '<button id="pvMeasure" style="' + tb + ';flex:1">ものさし</button>' +
+    '<button id="pvFurn" style="' + tb + ';flex:1">家具を置く</button>' +
+    '<button id="pvScale" style="' + tb + ';flex:1">縮尺</button></div>';
   document.body.appendChild(v); enterSub();
-  const box = v.querySelector('#pvBox'), img = v.querySelector('#pvImg');
-  let z = 1;
-  const setZoom = (nz, cx, cy) => {
-    nz = Math.max(1, Math.min(5, nz));
+  const box = v.querySelector('#pvBox'), wrap = v.querySelector('#pvWrap'), img = v.querySelector('#pvImg'), svg = v.querySelector('#pvSvg');
+  const hint = v.querySelector('#pvHint'), selBar = v.querySelector('#pvSel');
+  const st = { z: 1, mode: 'view', pts: [], sel: null, L: null, W: 0, H: 0, drag: null, saveT: 0 };
+  // 縮尺と家具：まず手元の写し、あとで最新を取り直す
+  const fresh = l => (l && l.ver === p.ver) ? l : { ver: p.ver, scale: 0, furniture: l ? (l.furniture || []).map(f => Object.assign({}, f, { x: -1, y: -1 })) : [] };
+  try { st.L = fresh(JSON.parse(lsGet('fb_layout') || 'null')); } catch (e) { st.L = fresh(null); }
+  const setHint = t => { hint.textContent = t; };
+  const modeHint = () => setHint(st.mode === 'measure' ? '測りたい2点を順に押してください' : st.mode === 'calib' ? '長さの分かっている壁の両はしを順に押してください' : '2本指で拡大・ダブルタップで切り替え');
+  const sx = () => st.W / img.getBoundingClientRect().width;          // 画面の1pxが元画像の何pxか
+  const toN = (cx, cy) => { const r = img.getBoundingClientRect(); return { x: (cx - r.left) * st.W / r.width, y: (cy - r.top) * st.H / r.height }; };
+  function setZoom(nz, cx, cy) {
+    nz = Math.max(1, Math.min(6, nz));
     const r = box.getBoundingClientRect();
-    const px = (box.scrollLeft + (cx - r.left)) / z, py = (box.scrollTop + (cy - r.top)) / z;
-    z = nz; img.style.width = (z * 100) + '%';
-    box.scrollLeft = px * z - (cx - r.left); box.scrollTop = py * z - (cy - r.top);
-  };
-  let pinch = null, lastTap = 0;
+    const px = (box.scrollLeft + (cx - r.left)) / st.z, py = (box.scrollTop + (cy - r.top)) / st.z;
+    st.z = nz; wrap.style.width = (st.z * 100) + '%';
+    box.scrollLeft = px * st.z - (cx - r.left); box.scrollTop = py * st.z - (cy - r.top);
+    draw();
+  }
+  function save() {
+    try { lsSet('fb_layout', JSON.stringify(st.L)); } catch (e) {}
+    clearTimeout(st.saveT);
+    st.saveT = setTimeout(() => { api('planLayoutSave', { layout: st.L }).catch(e => toast('配置を保存できませんでした（' + errMsg(e) + '）')); }, 700);
+  }
+  function draw() {
+    if (!st.W) return;
+    const k = sx(), fs = 13 * k, sw = 2 * k;
+    let h = '';
+    if (st.L.scale) st.L.furniture.forEach((f, i) => {
+      if (f.x < 0) { f.x = box.scrollLeft * k + box.clientWidth * k / 2; f.y = box.scrollTop * k + box.clientHeight * k / 2; }
+      const w = (f.rot ? f.d : f.w) * 10 / st.L.scale, d = (f.rot ? f.w : f.d) * 10 / st.L.scale, col = FURN_COLOR[f.c % FURN_COLOR.length], on = st.sel === f.id;
+      h += '<g data-fid="' + esc(f.id) + '" style="cursor:move">' +
+        '<rect x="' + (f.x - w / 2) + '" y="' + (f.y - d / 2) + '" width="' + w + '" height="' + d + '" fill="' + col + '" fill-opacity="0.35" stroke="' + col + '" stroke-width="' + (on ? sw * 2 : sw) + '"' + (on ? ' stroke-dasharray="' + 6 * k + ' ' + 3 * k + '"' : '') + '/>' +
+        '<text x="' + f.x + '" y="' + (f.y - fs * 0.15) + '" font-size="' + fs + '" text-anchor="middle" fill="#222" style="pointer-events:none">' + esc(f.name) + '</text>' +
+        '<text x="' + f.x + '" y="' + (f.y + fs) + '" font-size="' + fs * 0.85 + '" text-anchor="middle" fill="#444" style="pointer-events:none">' + f.w + '×' + f.d + '</text></g>';
+    });
+    if (st.pts.length) {
+      const a = st.pts[0], b = st.pts[1], col = st.mode === 'calib' ? '#E57373' : '#2F6FD6';
+      h += st.pts.map(q => '<circle cx="' + q.x + '" cy="' + q.y + '" r="' + 6 * k + '" fill="' + col + '"/>').join('');
+      if (b) {
+        h += '<line x1="' + a.x + '" y1="' + a.y + '" x2="' + b.x + '" y2="' + b.y + '" stroke="' + col + '" stroke-width="' + sw * 1.5 + '"/>';
+        if (st.mode === 'measure' && st.L.scale) {
+          const t = lenText(Math.hypot(b.x - a.x, b.y - a.y) * st.L.scale), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+          h += '<rect x="' + (mx - fs * 3) + '" y="' + (my - fs * 2.2) + '" width="' + fs * 6 + '" height="' + fs * 1.6 + '" rx="' + 4 * k + '" fill="' + col + '"/>' +
+            '<text x="' + mx + '" y="' + (my - fs * 0.95) + '" font-size="' + fs * 1.05 + '" text-anchor="middle" fill="#fff" font-weight="700">' + t + '</text>';
+        }
+      }
+    }
+    svg.innerHTML = h;
+    drawSel();
+  }
+  function drawSel() {
+    const f = st.L.furniture.filter(x => x.id === st.sel)[0];
+    if (!f) { selBar.style.display = 'none'; return; }
+    selBar.style.display = 'flex';
+    selBar.innerHTML = '<span class="s13" style="flex:1;align-self:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><b>' + esc(f.name) + '</b> ' + f.w + '×' + f.d + 'cm</span>' +
+      '<button data-pf="rot" style="' + tb + '">回転</button><button data-pf="edit" style="' + tb + '">直す</button><button data-pf="del" style="' + tb + ';color:var(--red)">消す</button>';
+  }
+  selBar.addEventListener('click', e => {
+    const b = e.target.closest('[data-pf]'); if (!b) return;
+    const f = st.L.furniture.filter(x => x.id === st.sel)[0]; if (!f) return;
+    if (b.dataset.pf === 'rot') { f.rot = f.rot ? 0 : 90; draw(); save(); }
+    if (b.dataset.pf === 'del') { st.L.furniture = st.L.furniture.filter(x => x !== f); st.sel = null; draw(); save(); }
+    if (b.dataset.pf === 'edit') furnDialog(f);
+  });
+  function furnDialog(f, pre) {
+    const isNew = !f, cur = f || pre;
+    const inp = 'height:44px;border:1px solid var(--border);border-radius:12px;padding:0 12px;font-size:15px;background:var(--card);color:var(--ink)';
+    const d = dialog('<div class="b s15">' + (isNew ? '家具・家電を置く' : '家具・家電を直す') + '</div>' +
+      (isNew ? '<button class="btn sm outline" id="fshot">' + ICON.photo + ' スクショから大きさを読み取る</button>' +
+        '<span class="s11 sub" style="line-height:1.5;margin-top:-4px">商品ページの「サイズ」の所を撮ったスクショを選ぶと、名前と大きさが入ります</span>' +
+        '<div style="display:flex;flex-wrap:wrap;gap:6px">' + FURN_PRESET.map((q, i) => '<button data-pre="' + i + '" style="height:30px;padding:0 10px;border:1px solid var(--border);border-radius:15px;background:var(--card);color:var(--ink);font-size:12px">' + q[0] + '</button>').join('') + '</div>' : '') +
+      '<input id="fnm" maxlength="20" value="' + esc(cur ? cur.name : '') + '" placeholder="名前（例：ソファ）" style="' + inp + '">' +
+      '<input id="fsz" value="' + (cur ? cur.w + '×' + cur.d : '') + '" placeholder="幅×奥行き（例：200×90）" style="' + inp + '">' +
+      '<span class="s11 sub" style="line-height:1.5;margin-top:-4px">cmで入れます。商品ページの「W1800×D900×H750mm」のような文字を貼り付けてもOK</span>' +
+      '<button class="btn sm primary" id="ok">' + (isNew ? '置く' : '保存') + '</button><button class="btn sm ghost" id="no">やめる</button>');
+    d.querySelectorAll('[data-pre]').forEach(b => b.onclick = () => { const q = FURN_PRESET[Number(b.dataset.pre)]; d.querySelector('#fnm').value = q[0]; d.querySelector('#fsz').value = q[1] + '×' + q[2]; });
+    if (isNew) d.querySelector('#fshot').onclick = () => {
+      const fi = document.createElement('input'); fi.type = 'file'; fi.accept = 'image/*';
+      fi.onchange = async () => {
+        const file = fi.files && fi.files[0]; if (!file) return;
+        const keep = { name: d.querySelector('#fnm').value, sz: d.querySelector('#fsz').value };
+        loading('大きさを読み取っています');
+        try {
+          const img = await shrink(file); const r = await api('readSize', { image: img.data, mime: img.mime });
+          closeDialog(); furnDialog(null, { name: r.name, w: r.w, d: r.d });
+          toast('読み取りました' + (r.h ? '（高さ ' + r.h + 'cm）' : '') + '。違っていたら直してから「置く」を押してください');
+        } catch (e) {
+          closeDialog(); furnDialog(null, keep.sz ? Object.assign({ name: keep.name }, parseSize(keep.sz) || { w: '', d: '' }) : (keep.name ? { name: keep.name, w: '', d: '' } : null));
+          toast(String(e.message) === 'unreadable' ? '大きさが読み取れませんでした。サイズが写っているスクショを選ぶか、手で入れてください' : errMsg(e));
+        }
+      };
+      fi.click();
+    };
+    d.querySelector('#no').onclick = closeDialog;
+    d.querySelector('#ok').onclick = () => {
+      const name = d.querySelector('#fnm').value.trim() || '家具', sz = parseSize(d.querySelector('#fsz').value);
+      if (!sz) { toast('幅と奥行きを「200×90」のように入れてください'); return; }
+      closeDialog();
+      if (isNew) { const nf = { id: 'f' + Date.now().toString(36), name, w: sz.w, d: sz.d, x: -1, y: -1, rot: 0, c: st.L.furniture.length }; st.L.furniture.push(nf); st.sel = nf.id; }
+      else Object.assign(f, { name, w: sz.w, d: sz.d });
+      setMode('view'); draw(); save();
+    };
+  }
+  function setMode(m) {
+    st.mode = m; st.pts = [];
+    v.querySelector('#pvMeasure').style.borderColor = m === 'measure' ? 'var(--k)' : '';
+    v.querySelector('#pvScale').style.borderColor = m === 'calib' ? 'var(--k)' : '';
+    modeHint(); draw();
+  }
+  const needScale = () => { if (st.L.scale) return false; toast('先に「縮尺」で、長さの分かっている壁を1か所なぞってください'); setMode('calib'); return true; };
+  v.querySelector('#pvMeasure').onclick = () => { if (needScale()) return; setMode(st.mode === 'measure' ? 'view' : 'measure'); };
+  v.querySelector('#pvFurn').onclick = () => { if (needScale()) return; furnDialog(null); };
+  v.querySelector('#pvScale').onclick = () => setMode(st.mode === 'calib' ? 'view' : 'calib');
+  function tapAt(cx, cy) {
+    const q = toN(cx, cy);
+    if (st.mode === 'view') return;
+    if (st.pts.length >= 2) st.pts = [];
+    st.pts.push(q); draw();
+    if (st.mode === 'calib' && st.pts.length === 2) {
+      const px = Math.hypot(st.pts[1].x - st.pts[0].x, st.pts[1].y - st.pts[0].y);
+      if (px < 5) { st.pts = []; draw(); return; }
+      const d = dialog('<div class="b s15">この線の実際の長さ</div><div class="s12 sub" style="line-height:1.6">図面に書いてある寸法（例：1,890）か、物差しで測って60倍した長さを入れてください</div>' +
+        '<div class="row" style="gap:8px;align-items:center"><input id="cmm" inputmode="numeric" placeholder="例：1890" style="flex:1;height:44px;border:1px solid var(--border);border-radius:12px;padding:0 12px;font-size:15px">mm</div>' +
+        '<button class="btn sm primary" id="ok">縮尺を決める</button><button class="btn sm ghost" id="no">やめる</button>');
+      d.querySelector('#no').onclick = () => { closeDialog(); st.pts = []; draw(); };
+      d.querySelector('#ok').onclick = () => {
+        const mm = Number(d.querySelector('#cmm').value.replace(/[^\d.]/g, '')); if (!(mm > 0)) return;
+        closeDialog(); st.L.scale = mm / px; st.L.ver = p.ver; setMode('view'); save();
+        toast('縮尺を決めました。ものさしと家具が使えます');
+      };
+    }
+  }
+  img.addEventListener('load', () => { st.W = img.naturalWidth; st.H = img.naturalHeight; svg.setAttribute('viewBox', '0 0 ' + st.W + ' ' + st.H); modeHint(); draw(); });
+  if (img.complete && img.naturalWidth) { st.W = img.naturalWidth; st.H = img.naturalHeight; svg.setAttribute('viewBox', '0 0 ' + st.W + ' ' + st.H); }
+  // 相手が動かした分も見えるように、開くたびに最新の配置を取り直す
+  api('planLayout').then(r => { if (st.drag || !r.layout) return; st.L = fresh(r.layout); try { lsSet('fb_layout', JSON.stringify(st.L)); } catch (e) {} draw(); }).catch(() => {});
+  // 指の操作：2本指＝拡大、家具を押して動かす＝移動、軽く押す＝点を置く・家具を選ぶ
+  let pinch = null, lastTap = 0, down = null;
   const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
   box.addEventListener('touchstart', e => {
-    if (e.touches.length === 2) { pinch = { d: dist(e.touches), z, cx: (e.touches[0].clientX + e.touches[1].clientX) / 2, cy: (e.touches[0].clientY + e.touches[1].clientY) / 2 }; e.preventDefault(); }
-    else if (e.touches.length === 1) {
-      const now = Date.now();
-      if (now - lastTap < 300) { const t = e.touches[0]; setZoom(z > 1.5 ? 1 : 2.5, t.clientX, t.clientY); e.preventDefault(); lastTap = 0; } else lastTap = now;
+    if (e.touches.length === 2) { st.drag = null; down = null; pinch = { d: dist(e.touches), z: st.z, cx: (e.touches[0].clientX + e.touches[1].clientX) / 2, cy: (e.touches[0].clientY + e.touches[1].clientY) / 2 }; e.preventDefault(); return; }
+    if (e.touches.length !== 1) return;
+    const t = e.touches[0], g = e.target.closest && e.target.closest('[data-fid]');
+    down = { x: t.clientX, y: t.clientY, moved: false };
+    if (g && st.mode === 'view') {
+      const f = st.L.furniture.filter(x => x.id === g.dataset.fid)[0];
+      if (f) { st.drag = { f, sx: t.clientX, sy: t.clientY, ox: f.x, oy: f.y }; e.preventDefault(); }
     }
   }, { passive: false });
-  box.addEventListener('touchmove', e => { if (pinch && e.touches.length === 2) { e.preventDefault(); setZoom(pinch.z * dist(e.touches) / pinch.d, pinch.cx, pinch.cy); } }, { passive: false });
-  box.addEventListener('touchend', e => { if (e.touches.length < 2) pinch = null; });
-  box.addEventListener('dblclick', e => setZoom(z > 1.5 ? 1 : 2.5, e.clientX, e.clientY));
+  box.addEventListener('touchmove', e => {
+    if (pinch && e.touches.length === 2) { e.preventDefault(); setZoom(pinch.z * dist(e.touches) / pinch.d, pinch.cx, pinch.cy); return; }
+    const t = e.touches[0];
+    if (down && Math.hypot(t.clientX - down.x, t.clientY - down.y) > 8) down.moved = true;
+    if (st.drag) { e.preventDefault(); const k = sx(); st.drag.f.x = st.drag.ox + (t.clientX - st.drag.sx) * k; st.drag.f.y = st.drag.oy + (t.clientY - st.drag.sy) * k; st.sel = st.drag.f.id; draw(); }
+  }, { passive: false });
+  box.addEventListener('touchend', e => {
+    if (e.touches.length < 2) pinch = null;
+    if (e.touches.length) return;
+    const dr = st.drag; st.drag = null;
+    if (dr && down && down.moved) { save(); down = null; return; }
+    if (!down || down.moved) { down = null; return; }
+    const ch = e.changedTouches[0]; down = null;
+    e.preventDefault();   // あとから来るマウスの代わりの操作（二重の反応）を止める
+    if (dr) { st.sel = dr.f.id; draw(); return; }
+    if (st.mode === 'view') {
+      const now = Date.now();
+      if (now - lastTap < 300) { setZoom(st.z > 1.5 ? 1 : 2.5, ch.clientX, ch.clientY); lastTap = 0; }
+      else { lastTap = now; if (st.sel) { st.sel = null; draw(); } }
+      return;
+    }
+    tapAt(ch.clientX, ch.clientY);
+  }, { passive: false });
+  // マウス（パソコンで開いたとき用）
+  let md = null;
+  box.addEventListener('mousedown', e => {
+    const g = e.target.closest('[data-fid]'); md = { x: e.clientX, y: e.clientY, moved: false };
+    if (g && st.mode === 'view') { const f = st.L.furniture.filter(x => x.id === g.dataset.fid)[0]; st.drag = { f, sx: e.clientX, sy: e.clientY, ox: f.x, oy: f.y }; e.preventDefault(); }
+  });
+  v.addEventListener('mousemove', e => {
+    if (!md) return; if (Math.hypot(e.clientX - md.x, e.clientY - md.y) > 5) md.moved = true;
+    if (st.drag) { const k = sx(); st.drag.f.x = st.drag.ox + (e.clientX - st.drag.sx) * k; st.drag.f.y = st.drag.oy + (e.clientY - st.drag.sy) * k; st.sel = st.drag.f.id; draw(); }
+  });
+  v.addEventListener('mouseup', e => {
+    if (!md) return; const dr = st.drag, mv = md.moved; st.drag = null; md = null;
+    if (dr) { st.sel = dr.f.id; draw(); if (mv) save(); return; }
+    if (mv) return;
+    if (st.mode === 'view') { if (st.sel) { st.sel = null; draw(); } return; }
+    tapAt(e.clientX, e.clientY);
+  });
+  box.addEventListener('dblclick', e => { if (st.mode === 'view' && !e.target.closest('[data-fid]')) setZoom(st.z > 1.5 ? 1 : 2.5, e.clientX, e.clientY); });
   v.querySelector('#pvClose').onclick = () => history.back();
   v.querySelector('#pvMenu').onclick = () => {
-    const d = dialog('<div class="b s15">間取り図</div><button class="btn sm primary" id="rep">別の画像に差し替える</button><button class="btn sm danger" id="rm">間取り図を消す</button><button class="btn sm ghost" id="no">やめる</button>');
+    const d = dialog('<div class="b s15">間取り図</div><span class="s12 sub" style="line-height:1.6">差し替えると、縮尺は決め直しになります（置いた家具は残ります）</span><button class="btn sm primary" id="rep">別の画像に差し替える</button><button class="btn sm danger" id="rm">間取り図を消す</button><button class="btn sm ghost" id="no">やめる</button>');
     d.querySelector('#no').onclick = closeDialog;
     d.querySelector('#rep').onclick = () => { closeDialog(); planPick(); };
     d.querySelector('#rm').onclick = async () => {
