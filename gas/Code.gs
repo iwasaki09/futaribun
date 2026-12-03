@@ -1721,10 +1721,12 @@ const PLAN_FIXED_SCALE = { before: '2026-12-04', wmm: 6324 };
 function planLayout_() {
   const meta = jsonSetting_('plan_meta', null), l = jsonSetting_('plan_layout', null);
   if (!meta) return l;
-  const has = l && l.ver === meta.ver && (Number(l.wmm) > 0 || Number(l.scale) > 0);
-  if (!has && String(meta.at || '') < PLAN_FIXED_SCALE.before) {
+  // 以前に画面の「縮尺」で入れた値（ずれていた）があっても、物差しで測った縮尺に置き換える。
+  // 置き換えたあと（fixed）に画面で縮尺をやり直した場合は、そちらを使う
+  const fixedDone = l && l.ver === meta.ver && l.fixed;
+  if (!fixedDone && String(meta.at || '') < PLAN_FIXED_SCALE.before) {
     const furniture = l && l.furniture ? (l.ver === meta.ver ? l.furniture : l.furniture.map(x => Object.assign({}, x, { x: -1, y: -1 }))) : [];
-    return { ver: meta.ver, scale: 0, wmm: PLAN_FIXED_SCALE.wmm, furniture: furniture };
+    return { ver: meta.ver, scale: 0, wmm: PLAN_FIXED_SCALE.wmm, furniture: furniture, fixed: true };
   }
   return l;
 }
@@ -1739,7 +1741,7 @@ function planLayoutSave_(layout) {
     w: Math.max(1, Math.min(2000, Number(x.w) || 0)), d: Math.max(1, Math.min(2000, Number(x.d) || 0)),
     x: Number(x.x) || 0, y: Number(x.y) || 0, rot: Number(x.rot) === 90 ? 90 : 0, c: Number(x.c) || 0 }));
   const sc = Number(layout.scale), wmm = Number(layout.wmm);
-  const out = { ver: String(layout.ver || '').slice(0, 20), scale: sc > 0 && sc < 1000 ? sc : 0, wmm: wmm > 0 && wmm < 200000 ? wmm : 0, furniture: f, at: now_() };
+  const out = { ver: String(layout.ver || '').slice(0, 20), scale: sc > 0 && sc < 1000 ? sc : 0, wmm: wmm > 0 && wmm < 200000 ? wmm : 0, furniture: f, at: now_(), fixed: !!layout.fixed };
   const txt = JSON.stringify(out);
   if (txt.length > 45000) throw new Error('too_many');
   setSetting_('plan_layout', txt);
