@@ -75,6 +75,7 @@ function route_(b) {
     case 'topup': return bumped_(addTopup_(auth_(b.token), b.person, b.amount, b.month));
     case 'topupDelete': auth_(b.token); return bumped_(deleteTopup_(b.id));
     case 'topupList': auth_(b.token); return topupList_();
+    case 'topupMove': auth_(b.token); return bumped_(topupMove_(b.id, b.month));
     case 'move': auth_(b.token); return getMoveCached_();
     case 'moveSave': return moveBumped_(() => moveSaveItem_(auth_(b.token), b.item));
     case 'moveStatus': auth_(b.token); return moveBumped_(() => moveStatus_(b.id, b.status));
@@ -456,6 +457,15 @@ function topupList_() {
   return rows_('topups').filter(t => t.id && String(t.deleted).toLowerCase() !== 'true')
     .map(t => ({ id: String(t.id), month: String(t.month), person: String(t.person), amount: Number(t.amount), by: String(t.by), createdAt: String(t.created_at) }))
     .sort((a, b) => a.createdAt < b.createdAt ? 1 : -1);
+}
+/** 追加した交際費を別の月の分に付け替える */
+function topupMove_(id, month) {
+  if (!/^\d{4}-\d{2}$/.test(String(month || ''))) throw new Error('bad_month');
+  const r = rows_('topups').find(x => x.id === id);
+  if (!r) throw new Error('not_found');
+  sheet_('topups').getRange(r._row, 3).setValue(String(month));
+  dirty_('topups');
+  return topupList_();
 }
 function deleteTopup_(id) {
   const r = rows_('topups').find(x => x.id === id);
