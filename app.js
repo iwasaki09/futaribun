@@ -496,8 +496,12 @@ async function showShortCode() {
 }
 
 /* ---------- 交際費を追加で入れる ---------- */
-function openTopup() {
-  const d = S.monthData; if (!d) return;
+async function openTopup() {
+  if (!S.monthData || S.screen === 'settings') {
+    loading('読み込んでいます');
+    try { S.monthData = await api('month', { month: thisMonth() }); closeDialog(); } catch (e) { closeDialog(); toast(errMsg(e)); return; }
+  }
+  const d = S.monthData;
   const overOf = p => Math.max(0, d[p] - d.budget[p]);
   let person = overOf('k') > 0 ? 'k' : overOf('m') > 0 ? 'm' : (d.carryIn && d.carryIn.m > 0 && !(d.carryIn.k > 0) ? 'm' : S.me || 'k');
   let month = d.month;
@@ -511,7 +515,22 @@ function openTopup() {
       '<span class="s12 sub">どの月の分に入れる？</span><div class="seg" style="grid-template-columns:repeat(2,minmax(0,1fr))">' +
       [[d.month, mLabel(d.month) + (overOf(person) > 0 ? '（前借りしない）' : '')], [d.nextMonth, mLabel(d.nextMonth) + '（来月分）']].map(o =>
         '<button data-tm="' + o[0] + '" class="' + (month === o[0] ? 'on' : '') + '" style="font-size:12px">' + o[1] + '</button>').join('') + '</div>' +
+      '<div id="tpPrev" class="s13" style="line-height:1.7;background:var(--muted);border-radius:10px;padding:8px 12px"></div>' +
       '<button class="btn sm primary" id="tpOk">追加する</button><button class="btn sm ghost" id="tpNo">やめる</button>');
+    // 追加すると何がどう変わるかを先に見せる
+    const prev = () => {
+      const a = Number(dd.querySelector('#tpAmt').value.replace(/[^\d]/g, '')) || 0, p = person, el = dd.querySelector('#tpPrev');
+      if (!a) { el.textContent = '金額を入れると、どう変わるかが出ます'; return; }
+      if (month === d.month) {
+        const over = overOf(p), b0 = d.budget[p];
+        el.innerHTML = mLabel(d.month) + 'の' + nm(p) + 'の予算：' + yen(b0) + ' → <b>' + yen(b0 + a) + '</b>' +
+          (over > 0 ? '<br>' + mLabel(d.nextMonth) + 'から借りる分：' + yen(over) + ' → <b>' + yen(Math.max(0, over - a)) + '</b>' : '');
+      } else {
+        const carry = overOf(p);
+        el.innerHTML = mLabel(d.nextMonth) + 'の' + nm(p) + 'の予算に <b>+' + yen(a) + '</b>' + (carry > 0 ? '<br>（' + mLabel(d.nextMonth) + 'は前借りで ' + yen(carry) + ' 減っている分を戻せます）' : '');
+      }
+    };
+    dd.querySelector('#tpAmt').addEventListener('input', prev); prev();
     dd.querySelectorAll('[data-tp]').forEach(b => b.onclick = () => { person = b.dataset.tp; draw(); });
     dd.querySelectorAll('[data-tm]').forEach(b => b.onclick = () => { month = b.dataset.tm; draw(); });
     dd.querySelector('#tpNo').onclick = closeDialog;
@@ -519,18 +538,35 @@ function openTopup() {
       const amount = Number(dd.querySelector('#tpAmt').value.replace(/[^\d]/g, ''));
       if (!amount) return;
       loading('追加しています');
-      try { await api('topup', { person, amount, month }); closeDialog(); toast(nm(person) + 'が' + yen(amount) + '追加しました'); renderResult(); }
+      try {
+        await api('topup', { person, amount, month }); closeDialog();
+        toast(nm(person) + 'が' + yen(amount) + '追加しました（間違えたら 設定 → 追加で入れた交際費 から取り消せます）');
+        S.monthData = null;
+        if (S.screen === 'settings') loadTopups(); else renderResult();
+      }
       catch (e) { closeDialog(); toast(errMsg(e)); }
     };
   };
   draw();
+}
+function topupListHtml() {
+  const L = S.topupList || cacheGet('topups');
+  if (!L) return '<div class="field"><span class="s13 sub">読み込み中…</span></div>';
+  if (!L.length) return '<div class="field"><span class="s13 sub">まだありません</span></div>';
+  const ml = m => Number(String(m).split('-')[1]) + '月分';
+  return L.map(t => '<div class="field"><span class="col" style="gap:1px"><span><span class="dot ' + t.person + '" style="display:inline-block;margin-right:6px"></span>' + nm(t.person) + ' <b>+' + yen(t.amount) + '</b></span>' +
+    '<span class="s11 sub">' + ml(t.month) + '・' + esc(String(t.createdAt).slice(5, 10).replace('-', '/')) + ' 入力</span></span>' +
+    '<button data-undo-topup="' + esc(t.id) + '" style="height:34px;padding:0 12px;border:1px solid var(--border);border-radius:17px;background:var(--card);color:var(--ink);font-size:12px">取り消す</button></div>').join('');
+}
+function loadTopups() {
+  return api('topupList').then(L => { S.topupList = L; cacheSet('topups', L); const el = document.getElementById('tpList'); if (el) el.innerHTML = topupListHtml(); }).catch(() => {});
 }
 async function undoTopup(id) {
   const dd = dialog('<div class="b s15">この追加を取り消しますか？</div><button class="btn sm danger" id="y">取り消す</button><button class="btn sm ghost" id="n">やめる</button>');
   dd.querySelector('#n').onclick = closeDialog;
   dd.querySelector('#y').onclick = async () => {
     loading('取り消しています');
-    try { await api('topupDelete', { id }); closeDialog(); toast('取り消しました'); renderResult(); } catch (e) { closeDialog(); toast(errMsg(e)); }
+    try { await api('topupDelete', { id }); closeDialog(); toast('取り消しました'); S.monthData = null; if (S.screen === 'settings') loadTopups(); else renderResult(); } catch (e) { closeDialog(); toast(errMsg(e)); }
   };
 }
 
@@ -581,6 +617,7 @@ async function renderSettings(kind) {
   if (!S.settings) $app.innerHTML = '<div class="screen"><div class="center"><div class="spin"></div></div>' + tb + '</div>';
   else drawSettings();
   const kindNow = S.screen;
+  if (S.screen === 'settings') loadTopups();
   try { S.settings = await api('settings'); S.people = S.settings.people; cacheSet('settings', S.settings); if (S.screen === kindNow) drawSettings(); }
   catch (e) { if (!S.token) return renderNotRegistered(); toast(errMsg(e)); }
 }
@@ -618,6 +655,10 @@ function drawSettings() {
     '<div class="field"><label for="bm" class="row" style="gap:6px"><span class="dot m"></span>まありが出す額（月）</label><input id="bm" inputmode="numeric" value="' + st.budget.m + '"></div>' +
     '<div class="field"><span class="sub">合計の予算</span><b>' + yen(st.budget.k + st.budget.m) + '</b></div></div>' +
     '<span class="s11 sub" style="padding:0 4px">変更は今月から反映され、過去の月はそのまま残ります。余った分は繰り越さず、毎月1日にリセットします。</span>' +
+    '<h2 class="s12 sub" style="margin:8px 0 0;font-weight:500">追加で入れた交際費</h2>' +
+    '<div class="card" id="tpList">' + topupListHtml() + '</div>' +
+    '<button class="btn sm outline" data-act="topup">交際費を追加で入れる</button>' +
+    '<span class="s11 sub" style="padding:0 4px">前借りした分を入れたときなどに使います。間違えて入れたら、ここの「取り消す」で消せます。</span>' +
     '<h2 class="s12 sub" style="margin:8px 0 0;font-weight:500">記録</h2><div class="card"><div class="field">' +
     '<div class="col" style="gap:2px"><span>払った人も記録する</span><span class="s11 sub">共通財布をやめたとき用。オンで精算額を表示</span></div>' +
     '<button class="switch ' + (st.payerTracking ? 'on' : '') + '" role="switch" aria-checked="' + st.payerTracking + '" aria-label="払った人も記録する" data-act="payer"><span></span></button></div></div>' +
