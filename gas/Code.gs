@@ -65,7 +65,9 @@ function route_(b) {
     case 'read': auth_(b.token); return readReceipt_(b.image, b.mime, b.kind);
     case 'readSize': auth_(b.token); return readSize_(b.image, b.mime);
     case 'draft': auth_(b.token); return getDraft_(b.id);
-    case 'putDraft': auth_(b.token); return putDraft_(b.draft);
+    case 'putDraft': return putDraft_(b.draft, auth_(b.token));
+    case 'draftDone': auth_(b.token); return draftDone_(b.id);
+    case 'search': auth_(b.token); return searchEntries_(b.q);
     case 'settings': auth_(b.token); return getSettings_();
     case 'budget': auth_(b.token); return bumped_(saveBudget_(b.k, b.m));
     case 'categories': auth_(b.token); return bumped_(saveCategories_(b.names));
@@ -108,6 +110,7 @@ function route_(b) {
     case 'lvFixedSave': auth_(b.token); return lvFixedSave_(b.fixed);
     case 'lvFixedDelete': auth_(b.token); return lvFixedDelete_(b.id);
     case 'shop': auth_(b.token); return shopList_();
+    case 'shopAdd': return shopAdd_(auth_(b.token), b.name || (b.item && b.item.name), b.note || (b.item && b.item.note));
     case 'shopSave': return shopSave_(auth_(b.token), b.item);
     case 'shopDone': auth_(b.token); return shopDone_(b.ids, b.done);
     case 'shopDelete': auth_(b.token); return shopDelete_(b.ids);
@@ -378,6 +381,16 @@ function saveEntry_(person, entry) {
   const payer = ['k', 'm', 'w'].indexOf(entry.payer) >= 0 ? entry.payer : '';
   const lock = LockService.getScriptLock(); lock.waitLock(10000);
   try {
+    // 重複記録の検知：新規保存で、同日・同額・同じ店（またはメモ／品名）の記録が既にあれば警告する
+    // 本人が「このまま保存」を選んだときは entry.force=true で再送される
+    if (!entry.id && !entry.force) {
+      const norm = v => String(v || '').trim().toLowerCase().replace(/[\s　]+/g, '');
+      const storeN = norm(entry.store), memoN = norm(entry.memo);
+      const firstN = norm(items.length ? items[0][2] : '');
+      const dup = rows_('entries').some(r => String(r.deleted) !== 'true' && fmtDate_(r.date) === date && Number(r.total) === total &&
+        ((storeN && norm(r.store) === storeN) || (memoN && norm(r.memo) === memoN) || (!storeN && !memoN && firstN && norm(r.memo) === firstN)));
+      if (dup) throw new Error('duplicate_entry');
+    }
     const esh = sheet_('entries'), ish = sheet_('items');
     let id = entry.id;
     if (id) {
@@ -594,12 +607,33 @@ function getMonthCached_(month) {
 function getSummary_(month) {
   const d = getMonthCached_(month);
   const latest = d.entries[0];
+  const drafts = draftList_(); // 未振り分けの下書き（fliphomeもこの summary に相乗りして表示する。追加通信なし）
   return {
     month: d.month, budget: d.budget, k: d.k, m: d.m, total: d.total, remaining: d.remaining,
     base: d.base, carryIn: d.carryIn, carryFrom: d.carryFrom, topup: d.topup,
     latest: latest ? { store: latest.store || latest.memo || latest.items[0].name, total: latest.total, date: latest.date } : null,
-    recent: d.entries.slice(0, 3), categories: d.catNames || getCategories_(), people: PEOPLE
+    recent: d.entries.slice(0, 3), categories: d.catNames || getCategories_(), people: PEOPLE,
+    // 下書き滞留表示用：件数と最新1件（id・店名・預けた時刻のみ。明細の中身は含めない）
+    draftCount: drafts.length,
+    draftLatest: drafts.length ? drafts[drafts.length - 1] : null,
+    drafts: drafts
   };
+}
+
+/** 記録検索：店名・メモ・品名・カテゴリを全期間から探す（最大50件、新しい順） */
+function searchEntries_(q) {
+  q = String(q || '').trim().toLowerCase();
+  if (!q) return { q: '', entries: [] };
+  const byId = {};
+  rows_('items').forEach(r => { (byId[r.entry_id] = byId[r.entry_id] || []).push(r); });
+  const hits = rows_('entries').filter(r => String(r.deleted) !== 'true').filter(r => {
+    if (String(r.store || '').toLowerCase().indexOf(q) >= 0) return true;
+    if (String(r.memo || '').toLowerCase().indexOf(q) >= 0) return true;
+    return (byId[r.id] || []).some(it => String(it.name || '').toLowerCase().indexOf(q) >= 0 || String(it.category || '').toLowerCase().indexOf(q) >= 0);
+  }).map(r => toEntry_(r, byId[r.id] || []))
+    .sort((a, b) => (a.date + a.createdAt) < (b.date + b.createdAt) ? 1 : -1)
+    .slice(0, 50);
+  return { q: q, entries: hits };
 }
 
 /* ========== レシート読み取り（Claude API） ========== */
@@ -709,17 +743,46 @@ function allocate_(r, cats) {
   };
 }
 
-/** ウィジェットで読み取った結果を一時保存し、画面で開けるようにする */
-function putDraft_(draft) {
-  const id = Utilities.getUuid().replace(/-/g, '').slice(0, 16);
-  CacheService.getScriptCache().put('draft_' + id, JSON.stringify(draft), 21600);
-  return { id: id };
+/** ウィジェットで読み取った結果を一時保存し、画面で開けるようにする（6時間で失効） */
+const DRAFT_TTL_SEC = 21600;
+function draftIndex_() {
+  let list = [];
+  try { list = JSON.parse(PropertiesService.getScriptProperties().getProperty('DRAFT_INDEX') || '[]') || []; } catch (e) { list = []; }
+  const now = Date.now();
+  const kept = list.filter(d => d && d.id && now - Number(d.at || 0) < DRAFT_TTL_SEC * 1000);
+  if (kept.length !== list.length) PropertiesService.getScriptProperties().setProperty('DRAFT_INDEX', JSON.stringify(kept));
+  return kept;
 }
-
+function saveDraftIndex_(list) {
+  PropertiesService.getScriptProperties().setProperty('DRAFT_INDEX', JSON.stringify(list.slice(-20)));
+}
+/** 未振り分けの下書き一覧（期限切れ・キャッシュ切れはここで掃除する） */
+function draftList_() {
+  const cache = CacheService.getScriptCache();
+  const list = draftIndex_();
+  const kept = list.filter(d => cache.get('draft_' + d.id));
+  if (kept.length !== list.length) saveDraftIndex_(kept);
+  return kept.map(d => ({ id: String(d.id), store: String(d.store || ''), total: Number(d.total) || 0, at: Number(d.at) || 0, by: String(d.by || '') }));
+}
+function putDraft_(draft, person) {
+  const id = Utilities.getUuid().replace(/-/g, '').slice(0, 16);
+  CacheService.getScriptCache().put('draft_' + id, JSON.stringify(draft), DRAFT_TTL_SEC);
+  const list = draftIndex_();
+  list.push({ id: id, at: Date.now(), store: String((draft && draft.store) || '').slice(0, 40), total: Number(draft && draft.total) || 0, by: person || '' });
+  saveDraftIndex_(list);
+  return { id: id, draftCount: list.length };
+}
 function getDraft_(id) {
   const s = CacheService.getScriptCache().get('draft_' + id);
-  if (!s) throw new Error('draft_expired');
+  if (!s) { saveDraftIndex_(draftIndex_().filter(d => String(d.id) !== String(id))); throw new Error('draft_expired'); }
   return JSON.parse(s);
+}
+/** 振り分けを保存し終えた下書きを消す（滞留表示から外す） */
+function draftDone_(id) {
+  if (id) CacheService.getScriptCache().remove('draft_' + id);
+  const list = draftIndex_().filter(d => String(d.id) !== String(id));
+  saveDraftIndex_(list);
+  return { draftCount: list.length };
 }
 
 /* ========== 引っ越し（買う物と金額を2人で登録して合計を見る） ========== */
@@ -1498,6 +1561,10 @@ function shopList_() {
     id: String(r.id), name: String(r.name), note: String(r.note), by: String(r.by), done: String(r.done) === 'true', k: sortKey_(r)
   })).sort((a, b) => ((a.done) - (b.done)) || (a.k - b.k));
   return { items: items, people: PEOPLE };
+}
+/** fliphomeのクイック追加用：名前だけ受け取り、shop と同じ形（items）を返す */
+function shopAdd_(person, name, note) {
+  return shopSave_(person, { name: name, note: note || '' });
 }
 function shopSave_(person, it) {
   it = it || {};

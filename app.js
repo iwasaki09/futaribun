@@ -6,7 +6,7 @@ const $app = document.getElementById('app');
 const S = {
   token: lsGet('fb_token'), me: lsGet('fb_me'), people: { k: 'こうへい', m: 'まあり' },
   screen: 'home', month: thisMonth(), summary: null, monthData: null, settings: null,
-  draft: null, entry: null, manual: null, filter: 'all', backTo: 'home',
+  draft: null, draftId: null, entry: null, manual: null, filter: 'all', backTo: 'home', searchQ: '', searchResults: null,
   move: null, moveCat: '家具家電', moveItemId: '', moveForm: null, candForm: null
 };
 
@@ -68,7 +68,8 @@ const ERR = {
   not_found: 'すでに削除されています。画面を開き直してください。',
   bad_url: 'リンクの形が正しくありません。',
   no_name: '名前を入れてください。',
-  bad_amount: '金額が正しくありません。'
+  bad_amount: '金額が正しくありません。',
+  duplicate_entry: '同じ日付・店・金額の記録が既にあります。'
 };
 function errMsg(e) { const k = String(e && e.message || e); return ERR[k] || ('エラー：' + k); }
 
@@ -232,6 +233,61 @@ async function renderHome() {
   }
   catch (e) { if (!S.token) return renderNotRegistered(); toast(errMsg(e)); }
 }
+/** 月末予測（今月だけ）：日平均から月末着地・前借り見込み・1日あたり使える額を出す。本体のみで計算し、追加通信なし */
+function forecast(d) {
+  if (!d || d.month !== thisMonth()) return null;
+  const now = new Date(), elapsed = now.getDate();
+  const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  const left = daysInMonth - elapsed;
+  const one = p => {
+    const used = Number(d[p]) || 0, budget = Number(d.budget[p]) || 0;
+    const projected = elapsed > 0 ? Math.round(used + used / elapsed * left) : used;
+    return { used: used, budget: budget, projected: projected, borrow: Math.max(0, projected - budget),
+      perDay: left > 0 ? Math.max(0, Math.floor((budget - used) / left)) : 0 };
+  };
+  const k = one('k'), m = one('m');
+  return { elapsed: elapsed, left: left, k: k, m: m,
+    projected: k.projected + m.projected, borrow: k.borrow + m.borrow,
+    perDay: left > 0 ? Math.max(0, Math.floor((Number(d.remaining) || 0) / left)) : 0 };
+}
+function forecastLine(d) {
+  const f = forecast(d);
+  if (!f || f.elapsed < 3) return ''; // 月の初めは日平均がぶれるので出さない
+  const borrow = f.borrow > 0
+    ? '<span style="color:#FF8A80">このペースだと前借り見込み ' + yen(f.borrow) + '（こうへい ' + yen(f.k.borrow) + '・まあり ' + yen(f.m.borrow) + '）</span>'
+    : '<span>このペースなら前借り見込みなし</span>';
+  return '<span class="s12 sub">月末着地の見込み ' + yen(f.projected) + '／1日あたりあと ' + yen(f.perDay) + ' まで</span>' + borrow;
+}
+/** 未振り分けの下書きがあるときだけ出す案内（summary に相乗り、追加通信なし） */
+function draftBadge(d) {
+  if (!d || !d.draftCount) return '';
+  const latest = d.draftLatest;
+  return '<button class="card pad between" data-act="openDraft" style="border:1.5px solid #F0A060;text-align:left;width:100%;color:var(--ink)">' +
+    '<span class="col" style="gap:2px"><span class="b s14">未振り分けの下書き ' + d.draftCount + '件</span>' +
+    '<span class="s12 sub">' + esc(latest && latest.store ? latest.store : 'レシートの読み取り結果') + '（6時間で消えます）</span></span>' +
+    '<span class="sub" style="font-size:18px">›</span></button>';
+}
+async function openDraftList() {
+  const drafts = (S.summary && S.summary.drafts) || [];
+  if (!drafts.length) { toast('未振り分けの下書きはありません'); return renderHome(); }
+  const open = async id => {
+    loading('読み込んでいます');
+    try {
+      const d = await api('draft', { id });
+      closeDialog();
+      S.draftId = id;
+      S.draft = { store: d.store, date: d.date, total: d.total, items: d.items, payer: '' };
+      renderReceipt();
+    } catch (e) { closeDialog(); toast(errMsg(e)); renderHome(); }
+  };
+  if (drafts.length === 1) return open(drafts[0].id);
+  const dd = dialog('<div class="b s15">未振り分けの下書き</div>' +
+    drafts.slice().reverse().map(d => '<button class="btn sm outline" data-draft-id="' + esc(d.id) + '">' +
+      esc(d.store || 'レシート') + (d.total ? '　' + yen(d.total) : '') + '</button>').join('') +
+    '<button class="btn sm ghost" id="no">閉じる</button>');
+  dd.querySelector('#no').onclick = closeDialog;
+  dd.querySelectorAll('[data-draft-id]').forEach(b => b.onclick = () => open(b.dataset.draftId));
+}
 function drawHome(d) {
   const budget = d.budget.k + d.budget.m;
   const rem = d.remaining;
@@ -240,7 +296,8 @@ function drawHome(d) {
     '<div class="hero"><span class="s12 sub">今月の予算の残り（毎月1日にリセット）</span>' +
     '<div class="row" style="align-items:baseline;gap:6px"><span style="font-size:34px;font-weight:700;' + (rem < 0 ? 'color:#FF8A80' : '') + '">' + yen(rem) + '</span><span class="s13 sub">/ ' + yen(budget) + '</span></div>' +
     '<div class="meter"><div style="width:' + pct(d.k, Math.max(budget, d.total)) + '%;background:#5B93F0"></div><div style="width:' + pct(d.m, Math.max(budget, d.total)) + '%;background:#F0A060"></div></div>' +
-    '<span class="s12 sub">使った額 ' + yen(d.total) + '（あと' + daysLeft() + '日）</span>' + carryLine(d) + '</div>' +
+    '<span class="s12 sub">使った額 ' + yen(d.total) + '（あと' + daysLeft() + '日）</span>' + forecastLine(d) + carryLine(d) + '</div>' +
+    draftBadge(d) +
     '<div class="grid2">' + personCard('k', d.k, d.budget.k, budgetNote(d, 'k')) + personCard('m', d.m, d.budget.m, budgetNote(d, 'm')) + '</div>' +
     (isIOS() && !isStandalone() ? '<button class="btn sm ghost" data-act="shortcode" style="border-color:var(--k);color:var(--k);font-weight:700">ホーム画面のアプリで使う（6桁のコードを出す）</button>' : '') +
     '<div class="grid2"><button class="big-btn primary" data-act="capture">' + ICON.cam('#FFFFFF') + '撮影する</button>' +
@@ -370,10 +427,18 @@ async function doSave(entry) {
   loading('保存しています');
   try {
     await api('save', { entry });
+    if (S.draftId) { api('draftDone', { id: S.draftId }).catch(() => {}); S.draftId = null; }
     closeDialog(); toast('保存しました');
     S.draft = null; S.manual = null;
     go('home');
   } catch (e) {
+    if (String(e.message) === 'duplicate_entry' && !entry.force) {
+      const dd = dialog('<div class="b s15">同じ記録がありそうです</div><div class="s12 sub" style="line-height:1.6">同じ日付・店・金額の記録が既にあります。2人がそれぞれ入れた可能性があります。このまま保存しますか？</div>' +
+        '<button class="btn sm primary" id="forceSave">このまま保存する</button><button class="btn sm ghost" id="closeDup">やめる</button>');
+      dd.querySelector('#forceSave').onclick = () => { entry.force = true; doSave(entry); };
+      dd.querySelector('#closeDup').onclick = closeDialog;
+      return;
+    }
     const dd = dialog('<div class="b s15">保存できませんでした</div><div class="s12 sub" style="line-height:1.6">' +
       (String(e.message) === 'network' ? '電波の良い場所でもう一度お試しください。' : esc(errMsg(e))) + '入力した内容はそのまま残っています。</div>' +
       '<button class="btn sm primary" id="retry">もう一度保存</button><button class="btn sm ghost" id="closeD">閉じる</button>');
@@ -469,10 +534,30 @@ function drawResult(d) {
       d.categories.map(c => '<div class="catbar"><span>' + esc(c.name) + '</span><div class="t"><div style="width:' + pct(Math.abs(c.amount), max) + '%"></div></div><span style="text-align:right">' + yen(c.amount) + '</span></div>').join('') + '</div>' : '') +
     (d.payerTracking ? '<div class="card pad col"><span class="s13 b">精算</span><span class="s13">' +
       (d.settle.any && d.settle.amount ? nm(d.settle.from) + ' → ' + nm(d.settle.to) + ' に <b>' + yen(d.settle.amount) + '</b> 払う' : '精算はありません') + '</span></div>' : '') +
+    '<div class="card pad col" style="gap:8px"><div class="row" style="gap:8px">' +
+    '<input id="searchQ" value="' + esc(S.searchQ || '') + '" placeholder="店名・品名・カテゴリで全期間を検索" style="flex:1;height:40px;border:1px solid var(--border);border-radius:12px;padding:0 12px;background:var(--card);color:var(--ink)">' +
+    '<button class="btn sm primary" data-act="search" style="height:40px">検索</button>' +
+    (S.searchResults ? '<button class="btn sm ghost" data-act="searchClear" style="height:40px">消す</button>' : '') + '</div>' +
+    (S.searchResults ? '<span class="s12 sub">「' + esc(S.searchQ) + '」の結果 ' + S.searchResults.length + '件（最大50件・新しい順）</span>' : '') + '</div>' +
+    (S.searchResults ? (S.searchResults.length ? '<div class="card list" style="overflow:hidden">' + S.searchResults.map(e => '<div class="day">' + e.date.replace(/-/g, '/') + '</div>' + entryRow(e)).join('') + '</div>' : '<div class="card pad sub s13" style="text-align:center">見つかりませんでした</div>') : '') +
     '<div class="between"><h2 class="h2">明細</h2><div class="toggle-group" role="group" aria-label="表示する人">' +
     [['all', '全部', ''], ['k', 'こうへい', 'tk'], ['m', 'まあり', 'tm']].map(f => '<button data-filter="' + f[0] + '" class="' + (S.filter === f[0] ? 'on' : f[2]) + '">' + f[1] + '</button>').join('') + '</div></div>' +
     (list.length ? '<div class="card list" style="overflow:hidden">' + days + '</div>' : '<div class="card pad sub s13" style="text-align:center">この月の記録はありません</div>') +
     '</div>' + tabs('result') + '</div>';
+  const sq = $app.querySelector('#searchQ');
+  if (sq) sq.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); doSearch(); } });
+}
+async function doSearch() {
+  const inp = $app.querySelector('#searchQ');
+  const q = String((inp && inp.value) || '').trim();
+  if (!q) { S.searchQ = ''; S.searchResults = null; return drawResult(S.monthData); }
+  loading('探しています');
+  try {
+    const r = await api('search', { q });
+    closeDialog();
+    S.searchQ = q; S.searchResults = r.entries || [];
+    drawResult(S.monthData);
+  } catch (e) { closeDialog(); toast(errMsg(e)); }
 }
 async function share() {
   try {
@@ -521,15 +606,19 @@ async function openTopup() {
     // 追加すると何がどう変わるかを先に見せる
     const prev = () => {
       const a = Number(dd.querySelector('#tpAmt').value.replace(/[^\d]/g, '')) || 0, p = person, el = dd.querySelector('#tpPrev');
-      if (!a) { el.textContent = '金額を入れると、どう変わるかが出ます'; return; }
+      const f = forecast(d);
+      const fc = f && f[p].borrow > 0
+        ? '<br>このペースの前借り見込み：' + yen(f[p].borrow) + '（あと ' + yen(Math.max(0, f[p].borrow - (month === d.month || month === d.carryFrom ? a : 0))) + ' 入れれば見込みが消えます）'
+        : (f ? '<br>このペースなら前借り見込みはありません' : '');
+      if (!a) { el.innerHTML = '金額を入れると、どう変わるかが出ます' + fc; return; }
       if (month === d.carryFrom) {
         const b0 = d.carryIn ? d.carryIn[p] : 0;
         el.innerHTML = mLabel(d.carryFrom) + 'のオーバーに入れます<br>' + mLabel(d.month) + 'から借りている分：' + yen(b0) + ' → <b>' + yen(Math.max(0, b0 - a)) + '</b>' +
-          '<br>' + mLabel(d.month) + 'の' + nm(p) + 'の予算：' + yen(d.budget[p]) + ' → <b>' + yen(d.budget[p] + Math.min(a, b0)) + '</b>';
+          '<br>' + mLabel(d.month) + 'の' + nm(p) + 'の予算：' + yen(d.budget[p]) + ' → <b>' + yen(d.budget[p] + Math.min(a, b0)) + '</b>' + fc;
       } else if (month === d.month) {
         const over = overOf(p), b0 = d.budget[p];
         el.innerHTML = mLabel(d.month) + 'の' + nm(p) + 'の予算：' + yen(b0) + ' → <b>' + yen(b0 + a) + '</b>' +
-          (over > 0 ? '<br>' + mLabel(d.nextMonth) + 'から借りる分：' + yen(over) + ' → <b>' + yen(Math.max(0, over - a)) + '</b>' : '');
+          (over > 0 ? '<br>' + mLabel(d.nextMonth) + 'から借りる分：' + yen(over) + ' → <b>' + yen(Math.max(0, over - a)) + '</b>' : '') + fc;
       } else {
         const carry = overOf(p);
         el.innerHTML = mLabel(d.nextMonth) + 'の' + nm(p) + 'の予算に <b>+' + yen(a) + '</b>' + (carry > 0 ? '<br>（' + mLabel(d.nextMonth) + 'は前借りで ' + yen(carry) + ' 減っている分を戻せます）' : '');
@@ -932,7 +1021,8 @@ function drawTop() {
     '<div class="between"><span class="b" style="font-size:17px">' + title + '</span><span class="sub" style="font-size:18px">›</span></div>' + body + '</button>';
   const kosai = d ? '<span class="s12 sub">' + monthLabel(d.month) + 'の残り</span>' +
     '<div class="row" style="align-items:baseline;gap:6px"><span style="font-size:28px;font-weight:700;' + (d.remaining < 0 ? 'color:var(--red)' : '') + '">' + yen(d.remaining) + '</span><span class="s13 sub">/ ' + yen(d.budget.k + d.budget.m) + '</span></div>' +
-    '<span class="s12"><span class="tk">こうへい ' + yen(d.k) + '</span>　<span class="tm">まあり ' + yen(d.m) + '</span></span>'
+    '<span class="s12"><span class="tk">こうへい ' + yen(d.k) + '</span>　<span class="tm">まあり ' + yen(d.m) + '</span></span>' +
+    (d.draftCount ? '<span class="s12" style="color:#F0A060">未振り分けの下書き ' + d.draftCount + '件</span>' : '')
     : '<span class="s13 sub">読み込み中…</span>';
   let move = '';
   if (moveTabOn()) {
@@ -1060,6 +1150,9 @@ document.addEventListener('click', ev => {
     case 'addCat': return editCat(-1);
     case 'fliphome': return linkFliphome();
     case 'topup': return openTopup();
+    case 'openDraft': return openDraftList();
+    case 'search': return doSearch();
+    case 'searchClear': S.searchQ = ''; S.searchResults = null; return drawResult(S.monthData);
     case 'shortcode': return showShortCode();
     case 'moveAdd': return openMoveEdit(null);
     case 'planOpen': return planOpen();
@@ -2709,7 +2802,7 @@ setTimeout(checkVersion, 3000);
   if (!S.me) { try { const r = await api('me'); S.me = r.person; lsSet('fb_me', r.person); } catch (e) { return renderNotRegistered(); } }
   api('settings').then(s => { S.settings = s; cacheSet('settings', s); }).catch(() => {});
   if (draft) {
-    try { const d = await api('draft', { id: draft }); S.draft = { store: d.store, date: d.date, total: d.total, items: d.items, payer: '' }; return renderReceipt(); }
+    try { const d = await api('draft', { id: draft }); S.draftId = draft; S.draft = { store: d.store, date: d.date, total: d.total, items: d.items, payer: '' }; return renderReceipt(); }
     catch (e) { toast(errMsg(e)); }
   }
   S.moveCat = lsGet('fb_mvcat') === '日用品' ? '日用品' : '家具家電';
