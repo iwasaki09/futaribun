@@ -74,6 +74,7 @@ function route_(b) {
     case 'share': auth_(b.token); return getShareText_(b.month);
     case 'topup': return bumped_(addTopup_(auth_(b.token), b.person, b.amount, b.month));
     case 'topupDelete': auth_(b.token); return bumped_(deleteTopup_(b.id));
+    case 'topupList': auth_(b.token); return topupList_();
     case 'move': auth_(b.token); return getMoveCached_();
     case 'moveSave': return moveBumped_(() => moveSaveItem_(auth_(b.token), b.item));
     case 'moveStatus': auth_(b.token); return moveBumped_(() => moveStatus_(b.id, b.status));
@@ -450,6 +451,12 @@ function addTopup_(by, person, amount, month) {
   return { id: id };
 }
 
+/** 追加で入れた交際費の一覧（どの月の分も、新しい順） */
+function topupList_() {
+  return rows_('topups').filter(t => t.id && String(t.deleted).toLowerCase() !== 'true')
+    .map(t => ({ id: String(t.id), month: String(t.month), person: String(t.person), amount: Number(t.amount), by: String(t.by), createdAt: String(t.created_at) }))
+    .sort((a, b) => a.createdAt < b.createdAt ? 1 : -1);
+}
 function deleteTopup_(id) {
   const r = rows_('topups').find(x => x.id === id);
   if (!r) throw new Error('not_found');
@@ -486,7 +493,7 @@ function chain_(target) {
   const usage = usageByMonth_();
   const tops = {};
   rows_('topups').forEach(t => {
-    if (String(t.deleted) === 'true') return;
+    if (String(t.deleted).toLowerCase() === 'true') return;
     const mo = String(t.month);
     tops[mo] = tops[mo] || { k: 0, m: 0, list: [] };
     tops[mo][t.person] += Number(t.amount);
