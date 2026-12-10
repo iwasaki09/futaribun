@@ -310,8 +310,8 @@ function redeemInvite_(code, labelHint, prefix) {
 /* ========== 予算・カテゴリ・設定 ========== */
 
 function getBudget_(month) {
-  const list = rows_('budgets').filter(r => String(r.from_month) <= month)
-    .sort((a, b) => String(a.from_month) < String(b.from_month) ? -1 : 1);
+  const list = rows_('budgets').filter(r => ym_(r.from_month) <= month)
+    .sort((a, b) => ym_(a.from_month) < ym_(b.from_month) ? -1 : 1);
   const b = list[list.length - 1] || { k: DEFAULT_BUDGET, m: DEFAULT_BUDGET };
   return { k: Number(b.k), m: Number(b.m) };
 }
@@ -333,7 +333,7 @@ function saveBudget_(k, m) {
   k = Math.max(0, Math.round(Number(k) || 0)); m = Math.max(0, Math.round(Number(m) || 0));
   const month = thisMonth_();
   const sh = sheet_('budgets');
-  const row = rows_('budgets').find(r => String(r.from_month) === month);
+  const row = rows_('budgets').find(r => ym_(r.from_month) === month);
   if (row) sh.getRange(row._row, 2, 1, 2).setValues([[String(k), String(m)]]);
   else sh.appendRow([month, String(k), String(m)]);
   dirty_('budgets');
@@ -455,7 +455,7 @@ function addTopup_(by, person, amount, month) {
 /** 追加で入れた交際費の一覧（どの月の分も、新しい順） */
 function topupList_() {
   return rows_('topups').filter(t => t.id && String(t.deleted).toLowerCase() !== 'true')
-    .map(t => ({ id: String(t.id), month: String(t.month), person: String(t.person), amount: Number(t.amount), by: String(t.by), createdAt: String(t.created_at) }))
+    .map(t => ({ id: String(t.id), month: ym_(t.month), person: String(t.person), amount: Number(t.amount), by: String(t.by), createdAt: String(t.created_at) }))
     .sort((a, b) => a.createdAt < b.createdAt ? 1 : -1);
 }
 /** 追加した交際費を別の月の分に付け替える */
@@ -504,7 +504,7 @@ function chain_(target) {
   const tops = {};
   rows_('topups').forEach(t => {
     if (String(t.deleted).toLowerCase() === 'true') return;
-    const mo = String(t.month);
+    const mo = ym_(t.month);
     tops[mo] = tops[mo] || { k: 0, m: 0, list: [] };
     tops[mo][t.person] += Number(t.amount);
     tops[mo].list.push({ id: t.id, person: String(t.person), amount: Number(t.amount), by: String(t.by), createdAt: String(t.created_at) });
@@ -576,7 +576,7 @@ function getMonth_(month) {
 
 /* 集計結果は、データが変わるまで使い回す（書き込むたびに版を上げる） */
 // 集計の形を変えたら上げる（古い形の使い回しを読まないように）
-const CACHE_REV = '2';
+const CACHE_REV = 'r20261210';
 function dataVer_() { return PropertiesService.getScriptProperties().getProperty('DATA_VER') || '0'; }
 function bumped_(result) { PropertiesService.getScriptProperties().setProperty('DATA_VER', String(Date.now())); return result; }
 function getMonthCached_(month) {
@@ -1279,14 +1279,14 @@ function lvContrib_(month) {
 /* ---- 印（入金した・精算した・余りを振り分けた） ---- */
 function lvMarks_(month) {
   const o = {};
-  rows_('lv_marks').forEach(r => { if (String(r.month) === month) o[String(r.key)] = String(r.value) === 'true'; });
+  rows_('lv_marks').forEach(r => { if (ym_(r.month) === month) o[String(r.key)] = String(r.value) === 'true'; });
   return o;
 }
 function lvSetMark_(person, month, key, value) {
   if (['paid_k', 'paid_m', 'settled', 'surplus_skip'].indexOf(key) < 0) throw new Error('bad_key');
   month = monthArg_(month);
   const sh = sheet_('lv_marks');
-  const r = rows_('lv_marks').filter(x => String(x.month) === month && String(x.key) === key)[0];
+  const r = rows_('lv_marks').filter(x => ym_(x.month) === month && String(x.key) === key)[0];
   const row = [month, key, value ? 'true' : 'false', person, now_()];
   if (r) sh.getRange(r._row, 1, 1, 5).setValues([row]); else sh.appendRow(row);
   dirty_('lv_marks');
@@ -1557,12 +1557,12 @@ function goalList_() {
   const moves = {};
   rows_('goal_moves').forEach(m => { if (String(m.deleted) !== 'true') (moves[String(m.goal_id)] = moves[String(m.goal_id)] || []).push(m); });
   MEMO.goals = rows_('goals').filter(r => r.id && String(r.deleted) !== 'true').map(r => {
-    const ms = (moves[String(r.id)] || []).map(m => ({ id: String(m.id), month: String(m.month), amount: Number(m.amount), kind: String(m.kind), by: String(m.by), memo: String(m.memo), createdAt: String(m.created_at) }))
+    const ms = (moves[String(r.id)] || []).map(m => ({ id: String(m.id), month: ym_(m.month), amount: Number(m.amount), kind: String(m.kind), by: String(m.by), memo: String(m.memo), createdAt: String(m.created_at) }))
       .sort((a, b) => a.createdAt < b.createdAt ? 1 : -1);
     const saved = ms.reduce((s, m) => s + m.amount, 0);
     const target = num_(r.target) || 0;
-    return { id: String(r.id), name: String(r.name), target: target, due: String(r.due || ''), mode: String(r.mode) === 'surplus' ? 'surplus' : 'monthly',
-      monthly: num_(r.monthly) || 0, source: String(r.source) === 'out' ? 'out' : 'in', startMonth: String(r.start_month || thisMonth_()),
+    return { id: String(r.id), name: String(r.name), target: target, due: r.due ? ym_(r.due) : '', mode: String(r.mode) === 'surplus' ? 'surplus' : 'monthly',
+      monthly: num_(r.monthly) || 0, source: String(r.source) === 'out' ? 'out' : 'in', startMonth: r.start_month ? ym_(r.start_month) : thisMonth_(),
       saved: saved, done: target > 0 && saved >= target, moves: ms, k: sortKey_(r) };
   }).sort((a, b) => a.k - b.k);
   return MEMO.goals;
@@ -1625,7 +1625,7 @@ function goalMoveDelete_(person, id) {
   dirty_('goal_moves'); delete MEMO.goals;
   return goals_(person);
 }
-function goalSurplusDone_(month) { return rows_('goal_moves').some(m => String(m.deleted) !== 'true' && String(m.kind) === 'surplus' && String(m.month) === month) || lvMarks_(month).surplus_skip === true; }
+function goalSurplusDone_(month) { return rows_('goal_moves').some(m => String(m.deleted) !== 'true' && String(m.kind) === 'surplus' && ym_(m.month) === month) || lvMarks_(month).surplus_skip === true; }
 /** 生活費の余りを目標に振り分ける（alloc {目標id: 金額}。合計は余り以下） */
 function goalSurplus_(person, month, alloc) {
   month = monthArg_(month);
@@ -1793,6 +1793,8 @@ function getShareText_(month) {
 function now_() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:ss'); }
 function today_() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'); }
 function thisMonth_() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM'); }
+/** 月（yyyy-MM）。表が「2026-11」を日付に変えて保存していても、月の文字に戻す */
+function ym_(v) { return v instanceof Date ? Utilities.formatDate(v, TZ, 'yyyy-MM') : String(v == null ? '' : v).slice(0, 7); }
 function fmtDate_(v) { return v instanceof Date ? Utilities.formatDate(v, TZ, 'yyyy-MM-dd') : String(v).slice(0, 10); }
 
 /** 速さの確認用（エディタから実行するとログに時間が出る） */
