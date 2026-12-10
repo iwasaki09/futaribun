@@ -503,8 +503,9 @@ async function openTopup() {
   }
   const d = S.monthData;
   const overOf = p => Math.max(0, d[p] - d.budget[p]);
-  let person = overOf('k') > 0 ? 'k' : overOf('m') > 0 ? 'm' : (d.carryIn && d.carryIn.m > 0 && !(d.carryIn.k > 0) ? 'm' : S.me || 'k');
-  let month = d.month;
+  let person = overOf('k') > 0 ? 'k' : overOf('m') > 0 ? 'm' : (d.carryIn && d.carryIn.m > 0 && !(d.carryIn.k > 0) ? 'm' : (d.carryIn && d.carryIn.k > 0 ? 'k' : S.me || 'k'));
+  const borrowed = p => d.carryFrom && d.carryIn && d.carryIn[p] > 0;   // 前の月がオーバーして、この月から借りている
+  let month = borrowed(person) ? d.carryFrom : d.month;
   const suggest = () => overOf(person) || (d.carryIn ? d.carryIn[person] : 0) || '';
   const mLabel = m => Number(m.split('-')[1]) + '月';
   const draw = () => {
@@ -512,8 +513,8 @@ async function openTopup() {
       '<span class="s12 sub">誰が入れる？</span><div class="seg" style="grid-template-columns:repeat(2,minmax(0,1fr))">' +
       ['k', 'm'].map(p => '<button data-tp="' + p + '" class="' + (person === p ? 'on-' + p : '') + '">' + nm(p) + '</button>').join('') + '</div>' +
       '<span class="s12 sub">金額</span><input id="tpAmt" inputmode="numeric" value="' + suggest() + '" style="height:48px;border:1px solid var(--border);border-radius:12px;padding:0 14px;font-size:20px;font-weight:700">' +
-      '<span class="s12 sub">どの月の分に入れる？</span><div class="seg" style="grid-template-columns:repeat(2,minmax(0,1fr))">' +
-      [[d.month, mLabel(d.month) + (overOf(person) > 0 ? '（前借りしない）' : '')], [d.nextMonth, mLabel(d.nextMonth) + '（来月分）']].map(o =>
+      '<span class="s12 sub">どの月の分に入れる？</span><div class="seg" style="grid-template-columns:repeat(' + (d.carryFrom ? 3 : 2) + ',minmax(0,1fr))">' +
+      [].concat(d.carryFrom ? [[d.carryFrom, mLabel(d.carryFrom) + (borrowed(person) ? '（オーバーした月）' : '')]] : [], [[d.month, mLabel(d.month) + (overOf(person) > 0 ? '（オーバーした月）' : '')], [d.nextMonth, mLabel(d.nextMonth) + '（来月分）']]).map(o =>
         '<button data-tm="' + o[0] + '" class="' + (month === o[0] ? 'on' : '') + '" style="font-size:12px">' + o[1] + '</button>').join('') + '</div>' +
       '<div id="tpPrev" class="s13" style="line-height:1.7;background:var(--muted);border-radius:10px;padding:8px 12px"></div>' +
       '<button class="btn sm primary" id="tpOk">追加する</button><button class="btn sm ghost" id="tpNo">やめる</button>');
@@ -521,7 +522,11 @@ async function openTopup() {
     const prev = () => {
       const a = Number(dd.querySelector('#tpAmt').value.replace(/[^\d]/g, '')) || 0, p = person, el = dd.querySelector('#tpPrev');
       if (!a) { el.textContent = '金額を入れると、どう変わるかが出ます'; return; }
-      if (month === d.month) {
+      if (month === d.carryFrom) {
+        const b0 = d.carryIn ? d.carryIn[p] : 0;
+        el.innerHTML = mLabel(d.carryFrom) + 'のオーバーに入れます<br>' + mLabel(d.month) + 'から借りている分：' + yen(b0) + ' → <b>' + yen(Math.max(0, b0 - a)) + '</b>' +
+          '<br>' + mLabel(d.month) + 'の' + nm(p) + 'の予算：' + yen(d.budget[p]) + ' → <b>' + yen(d.budget[p] + Math.min(a, b0)) + '</b>';
+      } else if (month === d.month) {
         const over = overOf(p), b0 = d.budget[p];
         el.innerHTML = mLabel(d.month) + 'の' + nm(p) + 'の予算：' + yen(b0) + ' → <b>' + yen(b0 + a) + '</b>' +
           (over > 0 ? '<br>' + mLabel(d.nextMonth) + 'から借りる分：' + yen(over) + ' → <b>' + yen(Math.max(0, over - a)) + '</b>' : '');
@@ -556,10 +561,25 @@ function topupListHtml() {
   const ml = m => Number(String(m).split('-')[1]) + '月分';
   return L.map(t => '<div class="field"><span class="col" style="gap:1px"><span><span class="dot ' + t.person + '" style="display:inline-block;margin-right:6px"></span>' + nm(t.person) + ' <b>+' + yen(t.amount) + '</b></span>' +
     '<span class="s11 sub">' + ml(t.month) + '・' + esc(String(t.createdAt).slice(5, 10).replace('-', '/')) + ' 入力</span></span>' +
-    '<button data-undo-topup="' + esc(t.id) + '" style="height:34px;padding:0 12px;border:1px solid var(--border);border-radius:17px;background:var(--card);color:var(--ink);font-size:12px">取り消す</button></div>').join('');
+    '<span class="row" style="gap:6px"><button data-move-topup="' + esc(t.id) + '" style="height:34px;padding:0 10px;border:1px solid var(--border);border-radius:17px;background:var(--card);color:var(--ink);font-size:12px">月を変える</button>' +
+    '<button data-undo-topup="' + esc(t.id) + '" style="height:34px;padding:0 10px;border:1px solid var(--border);border-radius:17px;background:var(--card);color:var(--ink);font-size:12px">取り消す</button></span></div>').join('');
 }
 function loadTopups() {
   return api('topupList').then(L => { S.topupList = L; cacheSet('topups', L); const el = document.getElementById('tpList'); if (el) el.innerHTML = topupListHtml(); }).catch(() => {});
+}
+function moveTopup(id) {
+  const L = S.topupList || []; const t = L.filter(x => x.id === id)[0]; if (!t) return;
+  const cur = thisMonth(), opts = [shiftMonth(cur, -2), shiftMonth(cur, -1), cur, shiftMonth(cur, 1)];
+  const dd = dialog('<div class="b s15">何月分にしますか？</div><span class="s12 sub">' + nm(t.person) + ' +' + yen(t.amount) + '（今は' + Number(t.month.split('-')[1]) + '月分）<br>オーバーした月の分にすると、その月のオーバーと次の月の前借りが消えます</span>' +
+    '<div class="seg" style="grid-template-columns:repeat(4,minmax(0,1fr))">' + opts.map(m => '<button data-mm="' + m + '" class="' + (m === t.month ? 'on' : '') + '">' + Number(m.split('-')[1]) + '月</button>').join('') + '</div>' +
+    '<button class="btn sm ghost" id="n">やめる</button>');
+  dd.querySelector('#n').onclick = closeDialog;
+  dd.querySelectorAll('[data-mm]').forEach(b => b.onclick = async () => {
+    if (b.dataset.mm === t.month) { closeDialog(); return; }
+    loading('付け替えています');
+    try { S.topupList = await api('topupMove', { id, month: b.dataset.mm }); cacheSet('topups', S.topupList); closeDialog(); S.monthData = null; toast(Number(b.dataset.mm.split('-')[1]) + '月分にしました'); const el = document.getElementById('tpList'); if (el) el.innerHTML = topupListHtml(); }
+    catch (e) { closeDialog(); toast(errMsg(e)); }
+  });
 }
 async function undoTopup(id) {
   const dd = dialog('<div class="b s15">この追加を取り消しますか？</div><button class="btn sm danger" id="y">取り消す</button><button class="btn sm ghost" id="n">やめる</button>');
@@ -994,6 +1014,7 @@ document.addEventListener('click', ev => {
     return api('feature', { key: k, on }).then(v => { st.features = Object.assign({}, st.features, { [k]: v }); cacheSet('settings', st); if (!v && lsGet('fb_space') === k) lsSet('fb_space', 'top'); drawSettings(); toast(v ? label + 'をトップに出しました' : label + 'をオフにしました'); }).catch(e => toast(errMsg(e)));
   }
   if (ds.undoTopup) return undoTopup(ds.undoTopup);
+  if (ds.moveTopup) return moveTopup(ds.moveTopup);
   if (ds.mvcat) { S.moveCat = ds.mvcat; return drawMove(); }
   if (ds.mvitem) { if (mvSaving(ds.mvitem)) { toast('保存が終わるまで少し待ってください'); return; } S.moveItemId = ds.mvitem; return go('moveItem'); }
   if (ds.themePick) { lsSet('fb_theme', ds.themePick); applyTheme(); return drawSettings(); }
