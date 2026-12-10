@@ -25,7 +25,8 @@ const SHEETS = {
   lv_items: ['entry_id', 'idx', 'name', 'category', 'amount'],
   lv_marks: ['month', 'key', 'value', 'by', 'updated_at'],
   lv_fixed: ['id', 'name', 'category', 'amount', 'day', 'variable', 'deleted', 'sort', 'created_at'],
-  shop_items: ['id', 'name', 'note', 'by', 'created_at', 'done', 'done_at', 'sort', 'deleted'],
+  shop_items: ['id', 'name', 'note', 'by', 'created_at', 'done', 'done_at', 'sort', 'deleted', 'assignee'],
+  wishes: ['id', 'name', 'note', 'by', 'created_at', 'done', 'done_at', 'entry_id', 'deleted', 'sort'],
   plan_img: ['idx', 'data'],
   cal_events: ['id', 'date', 'end', 'minute', 'title', 'who', 'by', 'memo', 'created_at', 'updated_at', 'deleted'],
   goals: ['id', 'name', 'target', 'due', 'mode', 'monthly', 'source', 'created_at', 'sort', 'deleted', 'start_month', 'created_by'],
@@ -68,6 +69,9 @@ function route_(b) {
     case 'putDraft': return putDraft_(b.draft, auth_(b.token));
     case 'draftDone': auth_(b.token); return draftDone_(b.id);
     case 'search': auth_(b.token); return searchEntries_(b.q);
+    case 'review': auth_(b.token); return review_(b.month);
+    case 'suggest': auth_(b.token); return suggest_(b.store);
+    case 'export': auth_(b.token); return exportEntries_(b.month);
     case 'settings': auth_(b.token); return getSettings_();
     case 'budget': auth_(b.token); return bumped_(saveBudget_(b.k, b.m));
     case 'categories': auth_(b.token); return bumped_(saveCategories_(b.names));
@@ -115,6 +119,10 @@ function route_(b) {
     case 'shopDone': auth_(b.token); return shopDone_(b.ids, b.done);
     case 'shopDelete': auth_(b.token); return shopDelete_(b.ids);
     case 'shopOrder': auth_(b.token); return shopOrder_(b.ids);
+    case 'wish': auth_(b.token); return wishList_();
+    case 'wishSave': return wishSave_(auth_(b.token), b.item);
+    case 'wishDelete': auth_(b.token); return wishDelete_(b.id);
+    case 'wishDone': auth_(b.token); return wishDone_(b.id, b.done, b.entryId);
     case 'cal': auth_(b.token); return calList_(b.month);
     case 'calSave': return calSave_(auth_(b.token), b.event, b.month);
     case 'calDelete': auth_(b.token); return calDelete_(b.id, b.month);
@@ -171,7 +179,7 @@ function sheet_(name) {
       const t = now_();
       sh.getRange(2, 1, MOVE_SEED.length, 12).setValues(MOVE_SEED.map((x, i) => [Utilities.getUuid(), '家具家電', x[0], x[1], 'consider', '', x[2], 'k', t, t, '', String(i + 1)]));
     }
-  } else if ((name === 'move_items' || name === 'move_cands') && sh.getLastColumn() < SHEETS[name].length) {
+  } else if ((name === 'move_items' || name === 'move_cands' || name === 'shop_items') && sh.getLastColumn() < SHEETS[name].length) {
     // 列を足したとき：見出しだけ書き足す（既存の行はそのまま）
     sh.getRange(1, 1, 1, SHEETS[name].length).setValues([SHEETS[name]]).setFontWeight('bold');
   }
@@ -381,6 +389,11 @@ function saveEntry_(person, entry) {
   const payer = ['k', 'm', 'w'].indexOf(entry.payer) >= 0 ? entry.payer : '';
   const lock = LockService.getScriptLock(); lock.waitLock(10000);
   try {
+    // オフライン預かりの再送で二重に保存しない（端末が付けた clientId で判定）
+    if (!entry.id && entry.clientId) {
+      const prev = PropertiesService.getScriptProperties().getProperty('CLIENT_' + String(entry.clientId).slice(0, 60));
+      if (prev) return { id: prev, total: total, already: true };
+    }
     // 重複記録の検知：新規保存で、同日・同額・同じ店（またはメモ／品名）の記録が既にあれば警告する
     // 本人が「このまま保存」を選んだときは entry.force=true で再送される
     if (!entry.id && !entry.force) {
@@ -404,6 +417,7 @@ function saveEntry_(person, entry) {
     }
     items.forEach(r => { r[0] = id; });
     ish.getRange(ish.getLastRow() + 1, 1, items.length, 6).setValues(items);
+    if (!entry.id && entry.clientId) PropertiesService.getScriptProperties().setProperty('CLIENT_' + String(entry.clientId).slice(0, 60), String(id));
     dirty_('entries'); dirty_('items');
     return { id: id, total: total };
   } finally { lock.releaseLock(); }
@@ -634,6 +648,78 @@ function searchEntries_(q) {
     .sort((a, b) => (a.date + a.createdAt) < (b.date + b.createdAt) ? 1 : -1)
     .slice(0, 50);
   return { q: q, entries: hits };
+}
+
+
+/** 月次振り返り：直近6か月の合計・カテゴリ・負担バランス・よく行く店（本体のみで使う） */
+function review_(month) {
+  month = /^\d{4}-\d{2}$/.test(month || '') ? month : thisMonth_();
+  const months = [];
+  let mo = month;
+  for (let i = 0; i < 5; i++) mo = prevMonth_(mo);
+  for (let i = 0; i < 6; i++) { months.push(mo); mo = nextMonth_(mo); }
+  const byId = {};
+  rows_('items').forEach(r => { (byId[r.entry_id] = byId[r.entry_id] || []).push({ name: String(r.name), category: String(r.category), amount: Number(r.amount), who: String(r.who) }); });
+  const agg = {};
+  months.forEach(m => { agg[m] = { month: m, total: 0, k: 0, m: 0, count: 0, cats: {} }; });
+  const stores = {};
+  rows_('entries').forEach(e => {
+    if (String(e.deleted) === 'true') return;
+    const m = fmtDate_(e.date).slice(0, 7);
+    if (!agg[m]) return;
+    const items = byId[e.id] || [], sp = split_(items);
+    agg[m].total += Number(e.total); agg[m].k += sp.k; agg[m].m += sp.m; agg[m].count++;
+    items.forEach(it => { agg[m].cats[it.category] = (agg[m].cats[it.category] || 0) + it.amount; });
+    if (m === month && String(e.store || '').trim()) {
+      const name = String(e.store).trim();
+      stores[name] = stores[name] || { name: name, count: 0, total: 0 };
+      stores[name].count++; stores[name].total += Number(e.total);
+    }
+  });
+  const list = months.map(m => agg[m]);
+  const cur = list[list.length - 1], prev = list[list.length - 2];
+  const catNames = {};
+  list.forEach(x => Object.keys(x.cats).forEach(c => { catNames[c] = (catNames[c] || 0) + Math.abs(x.cats[c]); }));
+  return {
+    month: month, months: list, prevTotal: prev ? prev.total : 0,
+    diff: cur.total - (prev ? prev.total : 0),
+    categories: Object.keys(catNames).sort((a, b) => catNames[b] - catNames[a]).slice(0, 8)
+      .map(c => ({ name: c, cur: cur.cats[c] || 0, prev: prev ? (prev.cats[c] || 0) : 0, series: list.map(x => x.cats[c] || 0) })),
+    stores: Object.keys(stores).map(k => stores[k]).sort((a, b) => b.count - a.count || b.total - a.total).slice(0, 5),
+    people: PEOPLE
+  };
+}
+
+/** 店名からの提案：同じ店の過去記録から、よくあるカテゴリと負担者を返す（提案のみ・自動確定しない） */
+function suggest_(store) {
+  const norm = v => String(v || '').trim().toLowerCase().replace(/[\s　]+/g, '');
+  const key = norm(store);
+  if (!key) return { count: 0 };
+  const byId = {};
+  rows_('items').forEach(r => { (byId[r.entry_id] = byId[r.entry_id] || []).push(r); });
+  const cats = {}, whos = {};
+  let count = 0;
+  rows_('entries').forEach(e => {
+    if (String(e.deleted) === 'true' || norm(e.store) !== key) return;
+    count++;
+    (byId[e.id] || []).forEach(it => {
+      cats[String(it.category)] = (cats[String(it.category)] || 0) + 1;
+      whos[String(it.who)] = (whos[String(it.who)] || 0) + 1;
+    });
+  });
+  const top = o => Object.keys(o).sort((a, b) => o[b] - o[a])[0] || '';
+  return { count: count, category: top(cats), who: top(whos) };
+}
+
+/** 記録の書き出し用：month を渡せばその月、無ければ全期間（古い順） */
+function exportEntries_(month) {
+  const byId = {};
+  rows_('items').forEach(r => { (byId[r.entry_id] = byId[r.entry_id] || []).push(r); });
+  const list = rows_('entries')
+    .filter(r => String(r.deleted) !== 'true' && (!/^\d{4}-\d{2}$/.test(month || '') || fmtDate_(r.date).slice(0, 7) === month))
+    .map(r => toEntry_(r, byId[r.id] || []))
+    .sort((a, b) => (a.date + a.createdAt) < (b.date + b.createdAt) ? -1 : 1);
+  return { month: month || '', entries: list, people: PEOPLE };
 }
 
 /* ========== レシート読み取り（Claude API） ========== */
@@ -1557,10 +1643,26 @@ function lvSetCatBudget_(cat, amount) {
 
 /* ========== 買い物リスト ========== */
 function shopList_() {
-  const items = rows_('shop_items').filter(r => r.id && String(r.deleted) !== 'true').map(r => ({
-    id: String(r.id), name: String(r.name), note: String(r.note), by: String(r.by), done: String(r.done) === 'true', k: sortKey_(r)
+  const all = rows_('shop_items').filter(r => r.id);
+  const items = all.filter(r => String(r.deleted) !== 'true').map(r => ({
+    id: String(r.id), name: String(r.name), note: String(r.note), by: String(r.by),
+    assignee: ['k', 'm', 'b'].indexOf(String(r.assignee)) >= 0 ? String(r.assignee) : '',
+    done: String(r.done) === 'true', k: sortKey_(r)
   })).sort((a, b) => ((a.done) - (b.done)) || (a.k - b.k));
-  return { items: items, people: PEOPLE };
+  // よく買う物：買った履歴（片付け済みも含む）から数え、今リストにある物は除く
+  const inList = {};
+  items.forEach(i => { if (!i.done) inList[i.name.trim().toLowerCase()] = true; });
+  const freq = {};
+  all.forEach(r => {
+    if (!(String(r.done) === 'true' || String(r.done_at || ''))) return;
+    const name = String(r.name || '').trim();
+    if (!name || inList[name.toLowerCase()]) return;
+    const f = freq[name] || { name: name, count: 0, note: String(r.note || ''), assignee: ['k', 'm', 'b'].indexOf(String(r.assignee)) >= 0 ? String(r.assignee) : '' };
+    f.count++; freq[name] = f;
+  });
+  const frequent = Object.keys(freq).map(k => freq[k]).filter(f => f.count >= 2)
+    .sort((a, b) => b.count - a.count).slice(0, 8);
+  return { items: items, frequent: frequent, people: PEOPLE };
 }
 /** fliphomeのクイック追加用：名前だけ受け取り、shop と同じ形（items）を返す */
 function shopAdd_(person, name, note) {
@@ -1571,6 +1673,7 @@ function shopSave_(person, it) {
   const name = String(it.name || '').trim().slice(0, 40);
   if (!name) throw new Error('no_name');
   const note = String(it.note || '').trim().slice(0, 60);
+  const assignee = ['k', 'm', 'b'].indexOf(it.assignee) >= 0 ? it.assignee : '';
   const lock = LockService.getScriptLock(); lock.waitLock(10000);
   try {
     const sh = sheet_('shop_items');
@@ -1579,10 +1682,11 @@ function shopSave_(person, it) {
       const r = rows_('shop_items').filter(x => String(x.id) === String(id))[0];
       if (!r) throw new Error('not_found');
       sh.getRange(r._row, 2, 1, 2).setValues([[name, note]]);
+      if (it.assignee !== undefined) sh.getRange(r._row, 10).setValue(assignee);
     } else {
       id = Utilities.getUuid();
       const max = rows_('shop_items').filter(x => x.id).reduce((m, x) => Math.max(m, sortKey_(x)), 0);
-      sh.appendRow([id, name, note, person, now_(), 'false', '', String(max + 1), 'false']);
+      sh.appendRow([id, name, note, person, now_(), 'false', '', String(max + 1), 'false', assignee]);
     }
     dirty_('shop_items');
     const out = shopList_(); out.savedId = id;
@@ -1614,6 +1718,54 @@ function shopOrder_(ids) {
   ids.forEach((id, i) => { const r = rows.filter(x => String(x.id) === id)[0]; sh.getRange(r._row, 8).setValue(String(keys[i])); });
   dirty_('shop_items');
   return shopList_();
+}
+
+
+/* ========== 行きたい店・デート候補 ==========
+   位置情報は使わない。行ったら記録（entry）と紐付けて「行った」にする。 */
+function wishList_() {
+  const items = rows_('wishes').filter(r => r.id && String(r.deleted) !== 'true').map(r => ({
+    id: String(r.id), name: String(r.name), note: String(r.note), by: String(r.by),
+    done: String(r.done) === 'true', doneAt: String(r.done_at || ''), entryId: String(r.entry_id || ''), k: sortKey_(r)
+  })).sort((a, b) => ((a.done) - (b.done)) || (a.k - b.k));
+  return { items: items, people: PEOPLE };
+}
+function wishSave_(person, it) {
+  it = it || {};
+  const name = String(it.name || '').trim().slice(0, 60);
+  if (!name) throw new Error('no_name');
+  const note = String(it.note || '').trim().slice(0, 120);
+  const lock = LockService.getScriptLock(); lock.waitLock(10000);
+  try {
+    const sh = sheet_('wishes');
+    let id = it.id;
+    if (id) {
+      const r = rows_('wishes').filter(x => String(x.id) === String(id))[0];
+      if (!r) throw new Error('not_found');
+      sh.getRange(r._row, 2, 1, 2).setValues([[name, note]]);
+    } else {
+      id = Utilities.getUuid();
+      const max = rows_('wishes').filter(x => x.id).reduce((m, x) => Math.max(m, sortKey_(x)), 0);
+      sh.appendRow([id, name, note, person, now_(), 'false', '', '', 'false', String(max + 1)]);
+    }
+    dirty_('wishes');
+    const out = wishList_(); out.savedId = id;
+    return out;
+  } finally { lock.releaseLock(); }
+}
+function wishDelete_(id) {
+  const r = rows_('wishes').filter(x => String(x.id) === String(id))[0];
+  if (!r) throw new Error('not_found');
+  sheet_('wishes').getRange(r._row, 9).setValue('true');
+  dirty_('wishes');
+  return wishList_();
+}
+function wishDone_(id, done, entryId) {
+  const r = rows_('wishes').filter(x => String(x.id) === String(id))[0];
+  if (!r) throw new Error('not_found');
+  sheet_('wishes').getRange(r._row, 6, 1, 3).setValues([[done ? 'true' : 'false', done ? now_() : '', done ? String(entryId || '') : '']]);
+  dirty_('wishes');
+  return wishList_();
 }
 
 /* ========== 貯金の目標 ==========
