@@ -1380,13 +1380,13 @@ const LV_TOTAL_DEFAULT = 300000;
 function prevMonth_(m) { const p = m.split('-').map(Number); const d = new Date(p[0], p[1] - 2, 1); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2); }
 function monthArg_(m) { return /^\d{4}-\d{2}$/.test(m || '') ? m : thisMonth_(); }
 function jsonSetting_(key, def) { try { const v = JSON.parse(setting_(key) || 'null'); return v == null ? def : v; } catch (e) { return def; } }
-function featureOn_(key) { return setting_(key + '_tab') === 'true'; } // 生活費・買い物・貯金は、オンにするまで使わない
+function featureOn_(key) { return setting_(key + '_tab') === 'true'; } // 生活費・買い物・貯金・予定表・生活圏マップは、オンにするまで使わない（初期値はオフ）
 function setFeature_(key, on) {
-  if (['lv', 'shop', 'goal', 'cal'].indexOf(key) < 0) throw new Error('bad_feature');
+  if (['lv', 'shop', 'goal', 'cal', 'map'].indexOf(key) < 0) throw new Error('bad_feature');
   setSetting_(key + '_tab', on ? 'true' : 'false');
   return !!on;
 }
-function features_() { return { lv: featureOn_('lv'), shop: featureOn_('shop'), goal: featureOn_('goal'), cal: featureOn_('cal') }; }
+function features_() { return { lv: featureOn_('lv'), shop: featureOn_('shop'), goal: featureOn_('goal'), cal: featureOn_('cal'), map: featureOn_('map') }; }
 
 function lvCats_() { const v = jsonSetting_('lv_categories', null); return v && v.length ? v.map(String) : LV_CATS_DEFAULT.slice(); }
 function lvCatBudgets_() { return jsonSetting_('lv_cat_budgets', {}) || {}; }

@@ -9,7 +9,7 @@ const S = {
   draft: null, draftId: null, entry: null, manual: null, filter: 'all', backTo: 'home', searchQ: '', searchResults: null,
   move: null, moveCat: '家具家電', moveItemId: '', moveForm: null, candForm: null,
   review: null, reviewMonth: '', suggest: null, wish: null, shopDraftId: '', wishDraftId: '', templates: null, memos: null,
-  roulette: null, roulSet: '', roulBudgetOnly: false, roulResult: null
+  roulette: null, roulSet: '', roulBudgetOnly: false, roulResult: null, mapLayer: ''
 };
 
 /* ---------- 小物 ---------- */
@@ -52,6 +52,7 @@ const ICON = {
   gear: c => '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="' + c + '" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
   cal: c => '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="' + c + '" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>',
   dice: c => '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="' + c + '" stroke-width="1.8" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="8.5" cy="8.5" r="1.4" fill="' + c + '" stroke="none"/><circle cx="15.5" cy="15.5" r="1.4" fill="' + c + '" stroke="none"/><circle cx="15.5" cy="8.5" r="1.4" fill="' + c + '" stroke="none"/><circle cx="8.5" cy="15.5" r="1.4" fill="' + c + '" stroke="none"/></svg>',
+  map: c => '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="' + c + '" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6-5.5-6-10a6 6 0 0 1 12 0c0 4.5-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/></svg>',
   menu: c => '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="' + c + '" stroke-width="1.8" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
   up: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>',
   down: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>'
@@ -72,7 +73,8 @@ const ERR = {
   bad_url: 'リンクの形が正しくありません。',
   no_name: '名前を入れてください。',
   bad_amount: '金額が正しくありません。',
-  duplicate_entry: '同じ日付・店・金額の記録が既にあります。'
+  duplicate_entry: '同じ日付・店・金額の記録が既にあります。',
+  bad_feature: 'この機能はまだ使えません（サーバー側の反映待ちです）。'
 };
 function errMsg(e) { const k = String(e && e.message || e); return ERR[k] || ('エラー：' + k); }
 
@@ -229,6 +231,8 @@ function tabs(on) {
     list = [b('top', 'トップ', ICON.grid), b('wish', '行きたい店', ICON.bag, true)];
   } else if (on === 'roulette') {
     list = [b('top', 'トップ', ICON.grid), b('roulette', 'ルーレット', ICON.dice, true)];
+  } else if (on === 'areaMap') {
+    list = [b('top', 'トップ', ICON.grid), b('areaMap', '生活圏マップ', ICON.map, true)];
   } else {
     list = [b('top', 'トップ', ICON.grid), b('home', 'ホーム', ICON.home, on === 'home'), b('result', '月の結果', ICON.chart, on === 'result'), b('settings', '設定', ICON.menu, on === 'settings')];
   }
@@ -988,7 +992,7 @@ function drawSettings() {
       h('使う機能') + '<div class="card"><div class="field"><span>交際費</span><span class="s12 sub">いつも使う</span></div>' +
       '<div class="field"><div class="col" style="gap:2px"><span>引っ越し</span><span class="s11 sub">オフにするとトップに出なくなります。データは消えません</span></div>' +
       '<button class="switch ' + (mv.tab ? 'on' : '') + '" role="switch" aria-checked="' + mv.tab + '" aria-label="引っ越しを使う" data-act="moveTab"><span></span></button></div>' +
-      [['lv', '生活費', '同棲後の家計簿（手取りの比率で出し合う）'], ['shop', '買い物リスト', '2人で共有。fliphomeのウィジェットにも出せます'], ['goal', '貯金の目標', '目標ごとに積立・余りを記録'], ['cal', '予定表', 'TimeTreeの代わり。その日に予定があるかを見る']].map(f =>
+      [['lv', '生活費', '同棲後の家計簿（手取りの比率で出し合う）'], ['shop', '買い物リスト', '2人で共有。fliphomeのウィジェットにも出せます'], ['goal', '貯金の目標', '目標ごとに積立・余りを記録'], ['cal', '予定表', 'TimeTreeの代わり。その日に予定があるかを見る'], ['map', '生活圏マップ', '国領・多摩川エリア。オフの間はトップに出ません']].map(f =>
         '<div class="field"><div class="col" style="gap:2px"><span>' + f[1] + '</span><span class="s11 sub">' + f[2] + '</span></div>' +
         '<button class="switch ' + (feat(f[0]) ? 'on' : '') + '" role="switch" aria-checked="' + feat(f[0]) + '" aria-label="' + f[1] + 'を使う" data-feat="' + f[0] + '"><span></span></button></div>').join('') + '</div>' +
       h('端末') + '<div class="card">' +
@@ -1183,7 +1187,7 @@ function hasUnsaved() {
 /** 戻ったときの行き先。トップ ← 各機能のホーム ← その先の画面 */
 function parentOf(sc) {
   switch (sc) {
-    case 'home': case 'move': case 'common': case 'lvHome': case 'shop': case 'goals': case 'cal': case 'wish': case 'roulette': return 'top';
+    case 'home': case 'move': case 'common': case 'lvHome': case 'shop': case 'goals': case 'cal': case 'wish': case 'roulette': case 'areaMap': return 'top';
     case 'lvResult': case 'lvSettings': case 'lvManual': return 'lvHome';
     case 'lvDetail': return S.lvBack || 'lvHome';
     case 'lvReceipt': return S.lvDraft && S.lvDraft.id ? 'lvDetail' : 'lvHome';
@@ -1243,6 +1247,7 @@ function go(screen) {
   else if (screen === 'shop') renderShop();
   else if (screen === 'wish') renderWish();
   else if (screen === 'roulette') renderRoulette();
+  else if (screen === 'areaMap') renderAreaMap();
   else if (screen === 'goals') renderGoals();
   else if (screen === 'cal') renderCal();
   else if (screen === 'goalDetail') renderGoalDetail();
@@ -1315,6 +1320,9 @@ function topExtra(card) {
     const nx = d ? d.next : null;
     h += card('cal', '予定表', nx ? (nx.length ? nx.slice(0, 3).map(e => '<div class="row s13" style="gap:8px"><span style="width:4px;height:16px;border-radius:2px;background:' + calColor(e.who) + '"></span><span class="sub" style="flex-shrink:0">' + (e.date === d.today ? '今日' : Number(e.date.slice(5, 7)) + '/' + Number(e.date.slice(8)) + '（あと' + Math.round((new Date(e.date) - new Date(d.today)) / 86400000) + '日）') + (e.minute != null ? ' ' + calTime(e.minute) : '') + '</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(e.title) + '</span></div>').join('') : '<span class="s13 sub">これからの予定はありません</span>') : '<span class="s13 sub">読み込み中…</span>');
   }
+  if (feat('map')) {
+    h += card('areaMap', '生活圏マップ', '<span class="s13 sub">' + esc(AREA_MAP.centerName) + 'を中心に、' + esc(AREA_MAP.areaName) + 'エリアの暮らしの場所</span>');
+  }
   if (feat('goal')) {
     const d = S.goals || cacheGet('goals');
     h += card('goals', '貯金の目標', d ? (d.goals.length ? d.goals.slice(0, 3).map(g => '<div class="between s13"><span>' + esc(g.name) + '</span><span class="b">' + yen(g.saved) + (g.target ? '<span class="s11 sub" style="font-weight:400"> / ' + yen(g.target) + '</span>' : '') + '</span></div>').join('') : '<span class="s13 sub">目標はまだありません</span>') : '<span class="s13 sub">読み込み中…</span>');
@@ -1363,7 +1371,7 @@ document.addEventListener('click', ev => {
   if (ds.cedit) return editCat(Number(ds.cedit));
   if (ds.invite) return invite(ds.invite);
   if (ds.feat) {
-    const k = ds.feat, on = !feat(k), st = S.settings, label = { lv: '生活費', shop: '買い物リスト', goal: '貯金の目標', cal: '予定表' }[k];
+    const k = ds.feat, on = !feat(k), st = S.settings, label = { lv: '生活費', shop: '買い物リスト', goal: '貯金の目標', cal: '予定表', map: '生活圏マップ' }[k];
     return api('feature', { key: k, on }).then(v => { st.features = Object.assign({}, st.features, { [k]: v }); cacheSet('settings', st); if (!v && lsGet('fb_space') === k) lsSet('fb_space', 'top'); drawSettings(); toast(v ? label + 'をトップに出しました' : label + 'をオフにしました'); }).catch(e => toast(errMsg(e)));
   }
   if (ds.undoTopup) return undoTopup(ds.undoTopup);
@@ -1899,6 +1907,50 @@ function delCand() {
    どれも共通の設定の「使う機能」でオンにするまで出さない。交際費の数字には混ぜない。
    ========================================================== */
 function feat(k) { return !!(S.settings && S.settings.features && S.settings.features[k]); }
+
+/* ---------- 生活圏マップ（設定の「使う機能」でオンにするまで出さない） ----------
+   中心地点・層・地点データはここ1か所にまとめる。マップ本体は後から
+   drawAreaMap() の中身を差し替える（地点は AREA_MAP.places に入れる）。 */
+const AREA_MAP = {
+  centerName: 'シティテラス多摩川D棟',
+  areaName: '国領・多摩川',
+  center: { lat: 35.6373, lng: 139.5622 },
+  layers: [
+    { key: 'daily', label: '日常の買い物・用事' },
+    { key: 'station', label: '駅の使い分け' },
+    { key: 'river', label: '多摩川・野川あそび' },
+    { key: 'move', label: '引っ越し・新生活' },
+    { key: 'disaster', label: '防災' },
+    { key: 'food', label: '外食・デート' }
+  ],
+  places: [] // {layer, name, lat, lng, note, source} を層ごとに近い順で入れる
+};
+function renderAreaMap() {
+  if (!feat('map')) { renderTop(); return; } // オフの間は開けない（導線も出さない）
+  S.screen = 'areaMap'; enterSub(); lsSet('fb_space', 'map');
+  if (!AREA_MAP.layers.some(l => l.key === S.mapLayer)) S.mapLayer = AREA_MAP.layers[0].key;
+  drawAreaMap();
+}
+function drawAreaMap() {
+  const layer = AREA_MAP.layers.filter(l => l.key === S.mapLayer)[0] || AREA_MAP.layers[0];
+  const places = AREA_MAP.places.filter(p => p.layer === layer.key);
+  $app.innerHTML = '<div class="screen">' + bar('生活圏マップ', 'top') + '<div class="body" style="gap:10px">' +
+    '<div class="card pad col" style="gap:8px">' +
+    '<span class="s13 sub">中心：<b style="color:var(--ink)">' + esc(AREA_MAP.centerName) + '</b>（' + esc(AREA_MAP.areaName) + 'エリア）</span>' +
+    '<div class="field" style="padding:0;border:none"><label for="mapLayer">表示する層</label>' +
+    '<select id="mapLayer" style="height:44px;border:1px solid var(--border);border-radius:12px;padding:0 10px;font-size:15px;background:var(--card);color:var(--ink)">' + AREA_MAP.layers.map(l =>
+      '<option value="' + l.key + '"' + (l.key === layer.key ? ' selected' : '') + '>' + esc(l.label) + '</option>').join('') +
+    '</select></div></div>' +
+    '<div class="card pad col" id="areaMapBody" style="gap:8px;min-height:240px;align-items:center;justify-content:center;text-align:center">' +
+    (places.length
+      ? places.map(p => '<div class="between" style="width:100%"><span class="s13">' + esc(p.name) + '</span>' +
+          (p.note ? '<span class="s12 sub">' + esc(p.note) + '</span>' : '') + '</div>').join('')
+      : '<span class="s13 sub">「' + esc(layer.label) + '」の地点は準備中です。</span>' +
+        '<span class="s11 sub">マップ本体を入れたら、ここに地図と近い順の一覧が出ます。</span>') +
+    '</div></div>' + tabs('areaMap') + '</div>';
+  const sel = $app.querySelector('#mapLayer');
+  if (sel) sel.onchange = () => { S.mapLayer = sel.value; drawAreaMap(); };
+}
 const LV_PAYER = { c: '共通口座', k: 'こうへい', m: 'まあり' };
 
 /* ---------- 生活費：ホーム ---------- */
@@ -3440,6 +3492,7 @@ setTimeout(checkVersion, 3000);
   else if (sp === 'shop' && feat('shop')) go('shop');
   else if (sp === 'goal' && feat('goal')) go('goals');
   else if (sp === 'cal' && feat('cal')) go('cal');
+  else if (sp === 'map' && feat('map')) go('areaMap');
   else renderTop();
   // 引っ越しの一覧を裏で先に読んでおく（タブを押したときにすぐ最新に近い表示を出すため）
   setTimeout(() => { if (moveTabOn() && !mvPending) api('move').then(d => { if (!mvPending) { S.move = d; cacheSet('move', d); } }).catch(() => {}); }, 1500);
