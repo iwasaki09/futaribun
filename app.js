@@ -8,7 +8,7 @@ const S = {
   screen: 'home', month: thisMonth(), summary: null, monthData: null, settings: null,
   draft: null, draftId: null, entry: null, manual: null, filter: 'all', backTo: 'home', searchQ: '', searchResults: null,
   move: null, moveCat: '家具家電', moveItemId: '', moveForm: null, candForm: null,
-  review: null, reviewMonth: '', suggest: null, wish: null, shopDraftId: '', wishDraftId: ''
+  review: null, reviewMonth: '', suggest: null, wish: null, shopDraftId: '', wishDraftId: '', templates: null, memos: null
 };
 
 /* ---------- 小物 ---------- */
@@ -324,6 +324,7 @@ async function renderHome() {
   const d = S.summary;
   if (!d) { $app.innerHTML = '<div class="screen"><div class="center"><div class="spin"></div></div>' + tabs('home') + '</div>'; }
   else drawHome(d);
+  api('template').then(d => { S.templates = d; cacheSet('templates', d); if (S.screen === 'home' && S.summary) drawHome(S.summary); }).catch(() => {});
   try {
     S.summary = await api('summary', { month: thisMonth() }); S.people = S.summary.people; cacheSet('summary', S.summary);
     if (S.screen === 'home') drawHome(S.summary);
@@ -399,11 +400,78 @@ function drawHome(d) {
     (isIOS() && !isStandalone() ? '<button class="btn sm ghost" data-act="shortcode" style="border-color:var(--k);color:var(--k);font-weight:700">ホーム画面のアプリで使う（6桁のコードを出す）</button>' : '') +
     '<div class="grid2"><button class="big-btn primary" data-act="capture">' + ICON.cam('#FFFFFF') + '撮影する</button>' +
     '<button class="big-btn outline" data-act="manual">' + ICON.pen('currentColor') + '手入力</button></div>' +
+    templateSection() +
     '<div class="between"><h2 class="h2" style="font-size:15px">最近の明細 <span class="s11 sub" style="font-weight:400">押すと詳細・修正</span></h2><button data-go="result" style="border:none;background:none;color:var(--k);font-size:13px">すべて見る</button></div>' +
     (d.recent.length ? '<div class="card list">' + d.recent.map(entryRow).join('') + '</div>'
       : '<div class="card pad sub s13" style="text-align:center">今月の記録はまだありません</div>') +
     '</div>' + tabs('home') + '</div>';
   maybeA2HS();
+}
+
+/* ---------- 定番の支出（ワンタップ登録） ---------- */
+function templateSection() {
+  const d = S.templates || cacheGet('templates');
+  const items = d ? d.items : [];
+  return '<div class="between"><h2 class="h2" style="font-size:15px">定番 <span class="s11 sub" style="font-weight:400">押すと今日の記録の下書きに</span></h2>' +
+    '<button data-act="tplAdd" style="height:32px;padding:0 12px;border:1px solid var(--k);border-radius:16px;background:var(--card);color:var(--k);font-size:12px">＋ 定番を作る</button></div>' +
+    (items.length ? '<div class="row" style="gap:8px;flex-wrap:wrap">' + items.map(i =>
+      '<button class="chip" data-tpl="' + esc(i.id) + '" style="height:auto;padding:8px 12px;text-align:left">' + esc(i.name) + ' ' + yen(i.amount) +
+      '<span class="s11 sub">・' + esc(i.category) + '・' + (i.who === 'b' ? '2人' : nm(i.who)) + '</span></button>').join('') + '</div>'
+      : '<div class="card pad sub s13" style="text-align:center">よくある支出を定番にしておくと、1タップで記録できます</div>');
+}
+function tplUse(id) {
+  const d = S.templates || cacheGet('templates');
+  const it = d && d.items.filter(x => x.id === id)[0]; if (!it) return;
+  S.draftId = null; S.wishDraftId = ''; S.shopDraftId = '';
+  S.draft = { store: it.store || it.name, date: today(), total: it.amount, payer: '', items: [{ name: it.name, category: it.category, amount: it.amount, who: it.who }] };
+  renderReceipt();
+}
+function tplAdd() {
+  const cats = (S.summary && S.summary.categories) || ['食べ物', '飲み物', 'カフェ', '外食', '交通', '日用品', 'その他'];
+  let who = 'b', cat = cats[0];
+  const d = dialog('<div class="b s15">定番を作る</div>' +
+    '<input id="tname" maxlength="60" placeholder="名前（例：いつものカフェ）" style="height:44px;border:1px solid var(--border);border-radius:12px;padding:0 12px;font-size:15px">' +
+    '<div class="row" style="gap:8px;align-items:center"><span style="font-size:20px;font-weight:700;color:var(--sub)">¥</span>' +
+    '<input id="tamt" inputmode="numeric" placeholder="金額" style="flex:1;height:48px;border:1px solid var(--border);border-radius:12px;padding:0 12px;font-size:17px;min-width:0"></div>' +
+    '<div class="col" style="gap:6px"><span class="s12 sub">誰の分？</span><div class="seg" id="twho">' +
+    ['k', 'm', 'b'].map(w => '<button data-w="' + w + '" class="' + (who === w ? 'on-' + w : '') + '">' + (w === 'b' ? '2人' : nm(w)) + '</button>').join('') + '</div></div>' +
+    '<div class="col" style="gap:6px"><span class="s12 sub">カテゴリ</span><div class="grid4" id="tcat">' +
+    cats.map(c => '<button class="chip ' + (cat === c ? 'on' : '') + '" data-c="' + esc(c) + '">' + esc(c) + '</button>').join('') + '</div></div>' +
+    '<button class="btn sm primary" id="ok">保存</button><button class="btn sm ghost" id="no">やめる</button>');
+  d.querySelector('#no').onclick = closeDialog;
+  d.querySelectorAll('#twho button').forEach(b => b.onclick = () => { who = b.dataset.w; d.querySelectorAll('#twho button').forEach(x => x.className = x.dataset.w === who ? 'on-' + who : ''); });
+  d.querySelectorAll('#tcat button').forEach(b => b.onclick = () => { cat = b.dataset.c; d.querySelectorAll('#tcat button').forEach(x => x.className = 'chip ' + (x.dataset.c === cat ? 'on' : '')); });
+  d.querySelector('#ok').onclick = async () => {
+    const name = d.querySelector('#tname').value.trim();
+    const amt = Math.round(Number(String(d.querySelector('#tamt').value).replace(/[^\d]/g, '')) || 0);
+    if (!name || !amt) { toast('名前と金額を入れてください'); return; }
+    closeDialog(); loading('保存しています');
+    try { S.templates = await api('templateSave', { item: { name: name, store: name, amount: amt, category: cat, who: who } }); cacheSet('templates', S.templates); closeDialog(); toast('定番を作りました'); if (S.summary) drawHome(S.summary); }
+    catch (e) { closeDialog(); toast(errMsg(e)); if (S.summary) drawHome(S.summary); }
+  };
+}
+/* ---------- 共有メモ（伝言用。買い物リストとは別） ---------- */
+function memoCard() {
+  const d = S.memos || cacheGet('memos');
+  const items = d ? d.items.slice(0, 3) : [];
+  return '<div class="card pad col" style="gap:8px"><div class="between"><span class="b" style="font-size:17px">共有メモ</span>' +
+    '<button data-act="memoAdd" style="height:32px;padding:0 12px;border:1px solid var(--k);border-radius:16px;background:var(--card);color:var(--k);font-size:12px">＋ メモを残す</button></div>' +
+    (items.length ? items.map(i => '<div class="between s13" style="gap:8px;align-items:flex-start"><span style="flex:1;line-height:1.6;word-break:break-all">' + esc(i.text) +
+      '<span class="s11 sub">（' + esc(nm(i.by)) + '・' + esc(String(i.createdAt).slice(5, 10).replace('-', '/')) + '）</span></span>' +
+      '<button data-memodel="' + esc(i.id) + '" aria-label="メモを消す" style="border:none;background:none;color:var(--sub);font-size:12px;flex-shrink:0">消す</button></div>').join('')
+      : '<span class="s13 sub">2人への伝言を残しておけます</span>') + '</div>';
+}
+function memoAdd() {
+  const d = dialog('<div class="b s15">共有メモを残す</div>' +
+    '<textarea id="mtext" maxlength="300" rows="3" placeholder="例：金曜は帰りが遅くなる" style="border:1px solid var(--border);border-radius:12px;padding:10px 12px;font-size:15px;font-family:inherit"></textarea>' +
+    '<button class="btn sm primary" id="ok">残す</button><button class="btn sm ghost" id="no">やめる</button>');
+  d.querySelector('#no').onclick = closeDialog;
+  d.querySelector('#ok').onclick = async () => {
+    const text = d.querySelector('#mtext').value.trim(); if (!text) return;
+    closeDialog(); loading('保存しています');
+    try { S.memos = await api('memoSave', { text: text }); cacheSet('memos', S.memos); closeDialog(); toast('メモを残しました'); if (S.screen === 'top') drawTop(); }
+    catch (e) { closeDialog(); toast(errMsg(e)); if (S.screen === 'top') drawTop(); }
+  };
 }
 
 /* ---------- 撮影・読み取り ---------- */
@@ -1188,6 +1256,7 @@ function renderTop() {
   if (feat('cal')) api('cal', { month: thisMonth() }).then(d => { if (calPending) return; S.cal = d; S.calMonth = S.calMonth || d.month; cacheSet('cal_' + d.month, d); if (S.screen === 'top') drawTop(); }).catch(() => {});
   if (feat('goal')) api('goals').then(d => { S.goals = d; cacheSet('goals', d); if (S.screen === 'top') drawTop(); }).catch(() => {});
   api('wish').then(d => { S.wish = d; cacheSet('wish', d); if (S.screen === 'top') drawTop(); }).catch(() => {});
+  api('memo').then(d => { S.memos = d; cacheSet('memos', d); if (S.screen === 'top') drawTop(); }).catch(() => {});
 }
 function drawTop() {
   const d = S.summary, mv = S.move;
@@ -1211,7 +1280,7 @@ function drawTop() {
   $app.innerHTML = '<div class="screen"><div class="body">' +
     '<div class="between" style="min-height:44px"><h1 style="margin:0;font-size:22px">ふたりぶん</h1>' +
     '<button class="icon-btn" data-go="common" aria-label="設定">' + ICON.gear('currentColor') + '</button></div>' +
-    card('home', '交際費', kosai) + move + topExtra(card) + wishCard(card) +
+    card('home', '交際費', kosai) + memoCard() + move + topExtra(card) + wishCard(card) +
     '</div></div>';
   maybeA2HS();
 }
@@ -1238,7 +1307,7 @@ function topExtra(card) {
   if (feat('cal')) {
     const d = cacheGet('cal_' + thisMonth());
     const nx = d ? d.next : null;
-    h += card('cal', '予定表', nx ? (nx.length ? nx.slice(0, 3).map(e => '<div class="row s13" style="gap:8px"><span style="width:4px;height:16px;border-radius:2px;background:' + calColor(e.who) + '"></span><span class="sub" style="flex-shrink:0">' + (e.date === d.today ? '今日' : Number(e.date.slice(5, 7)) + '/' + Number(e.date.slice(8))) + (e.minute != null ? ' ' + calTime(e.minute) : '') + '</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(e.title) + '</span></div>').join('') : '<span class="s13 sub">これからの予定はありません</span>') : '<span class="s13 sub">読み込み中…</span>');
+    h += card('cal', '予定表', nx ? (nx.length ? nx.slice(0, 3).map(e => '<div class="row s13" style="gap:8px"><span style="width:4px;height:16px;border-radius:2px;background:' + calColor(e.who) + '"></span><span class="sub" style="flex-shrink:0">' + (e.date === d.today ? '今日' : Number(e.date.slice(5, 7)) + '/' + Number(e.date.slice(8)) + '（あと' + Math.round((new Date(e.date) - new Date(d.today)) / 86400000) + '日）') + (e.minute != null ? ' ' + calTime(e.minute) : '') + '</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(e.title) + '</span></div>').join('') : '<span class="s13 sub">これからの予定はありません</span>') : '<span class="s13 sub">読み込み中…</span>');
   }
   if (feat('goal')) {
     const d = S.goals || cacheGet('goals');
@@ -1264,6 +1333,10 @@ document.addEventListener('click', ev => {
   if (Object.keys(ds).some(k => /^lv/.test(k))) return lvClick(ds, t);
   if (Object.keys(ds).some(k => /^shop/.test(k))) return shopClick(ds);
   if (Object.keys(ds).some(k => /^wish/.test(k))) return wishClick(ds);
+  if (ds.tpl) return tplUse(ds.tpl);
+  if (ds.memodel) {
+    return api('memoDelete', { id: ds.memodel }).then(d => { S.memos = d; cacheSet('memos', d); if (S.screen === 'top') drawTop(); }).catch(e => toast(errMsg(e)));
+  }
   if (Object.keys(ds).some(k => /^cal/.test(k))) return calClick(ds);
   if (Object.keys(ds).some(k => /^(goal|gmode|gsrc)/.test(k))) return goalClick(ds);
   if (ds.entry) return openDetail(ds.entry);
@@ -1334,6 +1407,8 @@ document.addEventListener('click', ev => {
     case 'fliphome': return linkFliphome();
     case 'topup': return openTopup();
     case 'openDraft': return openDraftList();
+    case 'tplAdd': return tplAdd();
+    case 'memoAdd': return memoAdd();
     case 'search': return doSearch();
     case 'pending': return openPending();
     case 'review': return openReview();
@@ -2342,17 +2417,29 @@ function drawWish() {
   const row = i => '<div class="li mvrow" role="button" tabindex="0" data-wishitem="' + esc(i.id) + '" style="cursor:pointer;' + (i.done ? 'opacity:.55;' : '') + '">' +
     '<button class="mvcheck" data-wishcheck="' + esc(i.id) + '" aria-label="' + esc(i.name) + 'を' + (i.done ? 'まだにする' : '行ったにする') + '" style="' + (i.done ? 'background:var(--k);border-color:var(--k)' : '') + '">' + (i.done ? ICON_CHECK : '') + '</button>' +
     '<div style="flex:1;display:flex;flex-direction:column;gap:2px;min-width:0"><span style="font-size:15px;font-weight:500;' + (i.done ? 'text-decoration:line-through' : '') + '">' + esc(i.name) + '</span>' +
-    '<span class="s11 sub">' + esc([i.note, i.done ? '行った' + (i.entryId ? '・記録あり' : '') : '入力 ' + nm(i.by)].filter(Boolean).join('・')) + '</span></div></div>';
+    '<span class="s11 sub">' + esc([i.note, i.est ? '目安 ' + yen(i.est) : '', i.done ? '行った' + (i.entryId ? '・記録あり' : '') : '入力 ' + nm(i.by)].filter(Boolean).join('・')) + '</span></div></div>';
   $app.innerHTML = '<div class="screen"><div class="body">' +
     '<div class="col" style="gap:2px;min-height:44px;justify-content:center"><span class="s12 sub">2人で共有</span><h1 style="margin:0;font-size:20px">行きたい店</h1></div>' +
     '<div class="row" style="gap:8px"><input id="wishNew" maxlength="60" placeholder="店名を入れる（例：駅前の焼き鳥）" style="flex:1;height:46px;border:1px solid var(--border);border-radius:12px;padding:0 12px;font-size:15px;background:var(--card);min-width:0">' +
     '<button class="btn sm primary" data-wish="add" style="width:72px;height:46px">追加</button></div>' +
+    wishEstimate(todo) +
     '<span class="s11 sub" style="padding:0 4px">左の○で「行った」に。行ったときに交際費の記録も作れます</span>' +
     (todo.length ? '<div class="card list">' + todo.map(row).join('') + '</div>' : '<div class="card pad sub s13" style="text-align:center">行きたい店はまだありません</div>') +
     (done.length ? '<h2 class="h2" style="font-size:14px">行った店 ' + done.length + '件</h2><div class="card list">' + done.map(row).join('') + '</div>' : '') +
     '</div>' + tabs('wish') + '</div>';
   const inp = $app.querySelector('#wishNew');
   inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); wishAdd(); } });
+}
+/* デート予算の目安：目安金額が入っている店から、今月の残りで何回行けるか出す（支払い予定にはしない） */
+function wishEstimate(todo) {
+  const withEst = todo.filter(i => i.est > 0);
+  if (!withEst.length) return '';
+  const avg = Math.round(withEst.reduce((a, i) => a + i.est, 0) / withEst.length);
+  const rem = S.summary ? Number(S.summary.remaining) || 0 : null;
+  const times = rem != null && avg > 0 ? Math.max(0, Math.floor(rem / avg)) : null;
+  return '<div class="card pad col" style="gap:2px"><span class="s12 sub">デート予算の目安（目安金額が入っている ' + withEst.length + '件の平均 ' + yen(avg) + '）</span>' +
+    (times != null ? '<span class="s13">今月の残り ' + yen(rem) + ' なら、あと <b>' + times + '回</b> くらい行けます</span>'
+      : '<span class="s13">店ごとに目安金額を入れると、今月の残りで何回行けるか出ます</span>') + '</div>';
 }
 function wishSend(name, payload, label) {
   api(name, payload).then(d => { S.wish = d; cacheSet('wish', d); if (S.screen === 'wish') drawWish(); })
@@ -2371,14 +2458,17 @@ function wishEdit(id) {
   const d = dialog('<div class="b s15">行きたい店を直す</div>' +
     '<input id="wname" maxlength="60" value="' + esc(it.name) + '" style="height:44px;border:1px solid var(--border);border-radius:12px;padding:0 12px;font-size:15px">' +
     '<input id="wnote" maxlength="120" value="' + esc(it.note) + '" placeholder="メモ（例：予約が要る・ランチが安い）" style="height:44px;border:1px solid var(--border);border-radius:12px;padding:0 12px;font-size:15px">' +
+    '<div class="row" style="gap:8px;align-items:center"><span style="font-size:16px;font-weight:700;color:var(--sub)">¥</span>' +
+    '<input id="west" inputmode="numeric" value="' + (it.est || '') + '" placeholder="目安金額（任意）" style="flex:1;height:44px;border:1px solid var(--border);border-radius:12px;padding:0 12px;font-size:15px;min-width:0"></div>' +
     (it.entryId ? '<button class="btn sm outline" id="went">紐付いた記録を見る</button>' : '') +
     '<button class="btn sm primary" id="ok">保存</button><button class="btn sm danger" id="rm">リストから消す</button><button class="btn sm ghost" id="no">やめる</button>');
   d.querySelector('#no').onclick = closeDialog;
   if (it.entryId) d.querySelector('#went').onclick = () => { closeDialog(); S.backTo = 'wish'; openDetail(it.entryId); };
   d.querySelector('#ok').onclick = () => {
     const name = d.querySelector('#wname').value.trim(), note = d.querySelector('#wnote').value.trim();
+    const est = Math.round(Number(String(d.querySelector('#west').value).replace(/[^\d]/g, '')) || 0);
     if (!name) return; closeDialog();
-    wishSend('wishSave', { item: { id: id, name: name, note: note } }, '「' + name + '」の修正');
+    wishSend('wishSave', { item: { id: id, name: name, note: note, est: est } }, '「' + name + '」の修正');
   };
   d.querySelector('#rm').onclick = () => { closeDialog(); wishSend('wishDelete', { id: id }, '「' + it.name + '」の削除'); };
 }
@@ -2391,7 +2481,7 @@ function wishWent(id) {
   const d = dialog('<div class="b s15">「' + esc(it.name) + '」に行った</div>' +
     '<div class="s12 sub">金額を入れると交際費の記録を作って紐付けます。空のままなら印だけ付けます</div>' +
     '<div class="row" style="gap:8px;align-items:center"><span style="font-size:20px;font-weight:700;color:var(--sub)">¥</span>' +
-    '<input id="wamt" inputmode="numeric" placeholder="金額（任意）" style="flex:1;height:48px;border:1px solid var(--border);border-radius:12px;padding:0 12px;font-size:17px;min-width:0"></div>' +
+    '<input id="wamt" inputmode="numeric" value="' + (it.est || '') + '" placeholder="金額（任意）" style="flex:1;height:48px;border:1px solid var(--border);border-radius:12px;padding:0 12px;font-size:17px;min-width:0"></div>' +
     '<div class="col" style="gap:6px"><span class="s12 sub">誰の分？</span><div class="seg" id="wwho">' +
     ['k', 'm', 'b'].map(w => '<button data-w="' + w + '" class="' + (who === w ? 'on-' + w : '') + '">' + (w === 'b' ? '2人' : nm(w)) + '</button>').join('') + '</div></div>' +
     '<div class="col" style="gap:6px"><span class="s12 sub">カテゴリ</span><div class="grid4" id="wcat">' +

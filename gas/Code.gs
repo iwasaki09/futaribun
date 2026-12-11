@@ -26,7 +26,9 @@ const SHEETS = {
   lv_marks: ['month', 'key', 'value', 'by', 'updated_at'],
   lv_fixed: ['id', 'name', 'category', 'amount', 'day', 'variable', 'deleted', 'sort', 'created_at'],
   shop_items: ['id', 'name', 'note', 'by', 'created_at', 'done', 'done_at', 'sort', 'deleted', 'assignee'],
-  wishes: ['id', 'name', 'note', 'by', 'created_at', 'done', 'done_at', 'entry_id', 'deleted', 'sort'],
+  wishes: ['id', 'name', 'note', 'by', 'created_at', 'done', 'done_at', 'entry_id', 'deleted', 'sort', 'est'],
+  templates: ['id', 'name', 'store', 'amount', 'category', 'who', 'by', 'created_at', 'deleted', 'sort'],
+  memos: ['id', 'text', 'by', 'created_at', 'deleted'],
   plan_img: ['idx', 'data'],
   cal_events: ['id', 'date', 'end', 'minute', 'title', 'who', 'by', 'memo', 'created_at', 'updated_at', 'deleted'],
   goals: ['id', 'name', 'target', 'due', 'mode', 'monthly', 'source', 'created_at', 'sort', 'deleted', 'start_month', 'created_by'],
@@ -123,6 +125,12 @@ function route_(b) {
     case 'wishSave': return wishSave_(auth_(b.token), b.item);
     case 'wishDelete': auth_(b.token); return wishDelete_(b.id);
     case 'wishDone': auth_(b.token); return wishDone_(b.id, b.done, b.entryId);
+    case 'template': auth_(b.token); return templateList_();
+    case 'templateSave': return templateSave_(auth_(b.token), b.item);
+    case 'templateDelete': auth_(b.token); return templateDelete_(b.id);
+    case 'memo': auth_(b.token); return memoList_();
+    case 'memoSave': return memoSave_(auth_(b.token), b.text);
+    case 'memoDelete': auth_(b.token); return memoDelete_(b.id);
     case 'cal': auth_(b.token); return calList_(b.month);
     case 'calSave': return calSave_(auth_(b.token), b.event, b.month);
     case 'calDelete': auth_(b.token); return calDelete_(b.id, b.month);
@@ -1682,6 +1690,7 @@ function shopSave_(person, it) {
       const r = rows_('shop_items').filter(x => String(x.id) === String(id))[0];
       if (!r) throw new Error('not_found');
       sh.getRange(r._row, 2, 1, 2).setValues([[name, note]]);
+      if (it.est !== undefined) sh.getRange(r._row, 11).setValue(est ? String(est) : '');
       if (it.assignee !== undefined) sh.getRange(r._row, 10).setValue(assignee);
     } else {
       id = Utilities.getUuid();
@@ -1726,7 +1735,7 @@ function shopOrder_(ids) {
 function wishList_() {
   const items = rows_('wishes').filter(r => r.id && String(r.deleted) !== 'true').map(r => ({
     id: String(r.id), name: String(r.name), note: String(r.note), by: String(r.by),
-    done: String(r.done) === 'true', doneAt: String(r.done_at || ''), entryId: String(r.entry_id || ''), k: sortKey_(r)
+    done: String(r.done) === 'true', doneAt: String(r.done_at || ''), entryId: String(r.entry_id || ''), est: num_(r.est) || 0, k: sortKey_(r)
   })).sort((a, b) => ((a.done) - (b.done)) || (a.k - b.k));
   return { items: items, people: PEOPLE };
 }
@@ -1735,6 +1744,7 @@ function wishSave_(person, it) {
   const name = String(it.name || '').trim().slice(0, 60);
   if (!name) throw new Error('no_name');
   const note = String(it.note || '').trim().slice(0, 120);
+  const est = Math.max(0, Math.round(Number(it.est) || 0));
   const lock = LockService.getScriptLock(); lock.waitLock(10000);
   try {
     const sh = sheet_('wishes');
@@ -1746,7 +1756,7 @@ function wishSave_(person, it) {
     } else {
       id = Utilities.getUuid();
       const max = rows_('wishes').filter(x => x.id).reduce((m, x) => Math.max(m, sortKey_(x)), 0);
-      sh.appendRow([id, name, note, person, now_(), 'false', '', '', 'false', String(max + 1)]);
+      sh.appendRow([id, name, note, person, now_(), 'false', '', '', 'false', String(max + 1), est ? String(est) : '']);
     }
     dirty_('wishes');
     const out = wishList_(); out.savedId = id;
@@ -1766,6 +1776,70 @@ function wishDone_(id, done, entryId) {
   sheet_('wishes').getRange(r._row, 6, 1, 3).setValues([[done ? 'true' : 'false', done ? now_() : '', done ? String(entryId || '') : '']]);
   dirty_('wishes');
   return wishList_();
+}
+
+/* ========== 定番の支出（ワンタップ登録）・共有メモ ==========
+   定番は店・金額・カテゴリ・負担者を覚えておき、画面で押すと下書きになる。
+   共有メモは買い物リストとは別の伝言用。どちらも2人で共有する。 */
+function templateList_() {
+  const items = rows_('templates').filter(r => r.id && String(r.deleted) !== 'true').map(r => ({
+    id: String(r.id), name: String(r.name), store: String(r.store), amount: num_(r.amount) || 0,
+    category: String(r.category), who: String(r.who), by: String(r.by), k: sortKey_(r)
+  })).sort((a, b) => a.k - b.k);
+  return { items: items, people: PEOPLE };
+}
+function templateSave_(person, it) {
+  it = it || {};
+  const name = String(it.name || '').trim().slice(0, 60);
+  const amount = Math.round(Number(it.amount) || 0);
+  if (!name || !amount) throw new Error('no_name');
+  const store = String(it.store || name).trim().slice(0, 60);
+  const category = String(it.category || 'その他').trim().slice(0, 30);
+  const who = ['k', 'm', 'b'].indexOf(it.who) >= 0 ? it.who : 'b';
+  const lock = LockService.getScriptLock(); lock.waitLock(10000);
+  try {
+    const sh = sheet_('templates');
+    let id = it.id;
+    if (id) {
+      const r = rows_('templates').filter(x => String(x.id) === String(id))[0];
+      if (!r) throw new Error('not_found');
+      sh.getRange(r._row, 2, 1, 5).setValues([[name, store, String(amount), category, who]]);
+    } else {
+      id = Utilities.getUuid();
+      const max = rows_('templates').filter(x => x.id).reduce((m, x) => Math.max(m, sortKey_(x)), 0);
+      sh.appendRow([id, name, store, String(amount), category, who, person, now_(), 'false', String(max + 1)]);
+    }
+    dirty_('templates');
+    const out = templateList_(); out.savedId = id;
+    return out;
+  } finally { lock.releaseLock(); }
+}
+function templateDelete_(id) {
+  const r = rows_('templates').filter(x => String(x.id) === String(id))[0];
+  if (!r) throw new Error('not_found');
+  sheet_('templates').getRange(r._row, 9).setValue('true');
+  dirty_('templates');
+  return templateList_();
+}
+function memoList_() {
+  const items = rows_('memos').filter(r => r.id && String(r.deleted) !== 'true').map(r => ({
+    id: String(r.id), text: String(r.text), by: String(r.by), createdAt: String(r.created_at)
+  })).sort((a, b) => a.createdAt < b.createdAt ? 1 : -1).slice(0, 30);
+  return { items: items, people: PEOPLE };
+}
+function memoSave_(person, text) {
+  const t = String(text || '').trim().slice(0, 300);
+  if (!t) throw new Error('no_name');
+  sheet_('memos').appendRow([Utilities.getUuid(), t, person, now_(), 'false']);
+  dirty_('memos');
+  return memoList_();
+}
+function memoDelete_(id) {
+  const r = rows_('memos').filter(x => String(x.id) === String(id))[0];
+  if (!r) throw new Error('not_found');
+  sheet_('memos').getRange(r._row, 5).setValue('true');
+  dirty_('memos');
+  return memoList_();
 }
 
 /* ========== 貯金の目標 ==========
