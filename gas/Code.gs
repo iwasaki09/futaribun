@@ -29,6 +29,8 @@ const SHEETS = {
   wishes: ['id', 'name', 'note', 'by', 'created_at', 'done', 'done_at', 'entry_id', 'deleted', 'sort', 'est'],
   templates: ['id', 'name', 'store', 'amount', 'category', 'who', 'by', 'created_at', 'deleted', 'sort'],
   memos: ['id', 'text', 'by', 'created_at', 'deleted'],
+  roulette_items: ['id', 'set_name', 'name', 'weight', 'by', 'created_at', 'deleted', 'sort'],
+  roulette_history: ['id', 'set_name', 'result', 'by', 'created_at', 'deleted'],
   plan_img: ['idx', 'data'],
   cal_events: ['id', 'date', 'end', 'minute', 'title', 'who', 'by', 'memo', 'created_at', 'updated_at', 'deleted'],
   goals: ['id', 'name', 'target', 'due', 'mode', 'monthly', 'source', 'created_at', 'sort', 'deleted', 'start_month', 'created_by'],
@@ -131,6 +133,11 @@ function route_(b) {
     case 'memo': auth_(b.token); return memoList_();
     case 'memoSave': return memoSave_(auth_(b.token), b.text);
     case 'memoDelete': auth_(b.token); return memoDelete_(b.id);
+    case 'roulette': auth_(b.token); return rouletteList_();
+    case 'rouletteSave': return rouletteSave_(auth_(b.token), b.item);
+    case 'rouletteDelete': auth_(b.token); return rouletteDelete_(b.id);
+    case 'rouletteSetDelete': auth_(b.token); return rouletteSetDelete_(b.setName);
+    case 'rouletteResult': return rouletteResult_(auth_(b.token), b.setName, b.result);
     case 'cal': auth_(b.token); return calList_(b.month);
     case 'calSave': return calSave_(auth_(b.token), b.event, b.month);
     case 'calDelete': auth_(b.token); return calDelete_(b.id, b.month);
@@ -1690,6 +1697,7 @@ function shopSave_(person, it) {
       const r = rows_('shop_items').filter(x => String(x.id) === String(id))[0];
       if (!r) throw new Error('not_found');
       sh.getRange(r._row, 2, 1, 2).setValues([[name, note]]);
+      sh.getRange(r._row, 11).setValue(est ? String(est) : '');
       if (it.est !== undefined) sh.getRange(r._row, 11).setValue(est ? String(est) : '');
       if (it.assignee !== undefined) sh.getRange(r._row, 10).setValue(assignee);
     } else {
@@ -1753,6 +1761,7 @@ function wishSave_(person, it) {
       const r = rows_('wishes').filter(x => String(x.id) === String(id))[0];
       if (!r) throw new Error('not_found');
       sh.getRange(r._row, 2, 1, 2).setValues([[name, note]]);
+      sh.getRange(r._row, 11).setValue(est ? String(est) : '');
     } else {
       id = Utilities.getUuid();
       const max = rows_('wishes').filter(x => x.id).reduce((m, x) => Math.max(m, sortKey_(x)), 0);
@@ -1840,6 +1849,86 @@ function memoDelete_(id) {
   sheet_('memos').getRange(r._row, 5).setValue('true');
   dirty_('memos');
   return memoList_();
+}
+
+/* ========== ルーレット ==========
+   項目は2人で共有し、セットごとに分ける。重み（1〜5）で出やすさを変えられる。
+   プリセットは初回だけ初期値として入れ、その後は普通の項目として編集・削除できる。
+   「行きたい店」セットは画面側で wishes から作るので、ここには保存しない。 */
+const ROULETTE_PRESETS = [
+  ['食べ物', ['ラーメン', '寿司', '焼肉', 'カレー', 'パスタ', '中華', 'カフェ', '家で作る']],
+  ['休日の過ごし方', ['映画', '散歩', '温泉・銭湯', '買い物', '家でゆっくり', 'ドライブ', '公園', '食べ歩き']],
+  ['家事はどっち', ['こうへい', 'まあり']]
+];
+function rouletteSeed_() {
+  if (rows_('roulette_items').length) return; // 1件でもあれば初期値は入れ直さない（全部消しても復活しない）
+  const sh = sheet_('roulette_items');
+  let sort = 0;
+  ROULETTE_PRESETS.forEach(function (set) {
+    set[1].forEach(function (name) {
+      sh.appendRow([Utilities.getUuid(), set[0], name, '1', '', now_(), 'false', String(++sort)]);
+    });
+  });
+  dirty_('roulette_items');
+}
+function rouletteList_() {
+  rouletteSeed_();
+  const items = rows_('roulette_items').filter(r => r.id && String(r.deleted) !== 'true').map(r => ({
+    id: String(r.id), setName: String(r.set_name), name: String(r.name),
+    weight: Math.max(1, Math.min(5, Math.round(num_(r.weight) || 1))), by: String(r.by), k: sortKey_(r)
+  })).sort((a, b) => a.k - b.k);
+  const history = rows_('roulette_history').filter(r => r.id && String(r.deleted) !== 'true').map(r => ({
+    id: String(r.id), setName: String(r.set_name), result: String(r.result), by: String(r.by), createdAt: String(r.created_at)
+  })).sort((a, b) => a.createdAt < b.createdAt ? 1 : -1).slice(0, 20);
+  return { items: items, history: history, people: PEOPLE };
+}
+function rouletteSave_(person, it) {
+  it = it || {};
+  const setName = String(it.setName || '').trim().slice(0, 30);
+  const name = String(it.name || '').trim().slice(0, 60);
+  if (!setName || !name) throw new Error('no_name');
+  const weight = Math.max(1, Math.min(5, Math.round(Number(it.weight) || 1)));
+  const lock = LockService.getScriptLock(); lock.waitLock(10000);
+  try {
+    rouletteSeed_();
+    const sh = sheet_('roulette_items');
+    let id = it.id;
+    if (id) {
+      const r = rows_('roulette_items').filter(x => String(x.id) === String(id))[0];
+      if (!r) throw new Error('not_found');
+      sh.getRange(r._row, 2, 1, 3).setValues([[setName, name, String(weight)]]);
+    } else {
+      id = Utilities.getUuid();
+      const max = rows_('roulette_items').filter(x => x.id).reduce((m, x) => Math.max(m, sortKey_(x)), 0);
+      sh.appendRow([id, setName, name, String(weight), person, now_(), 'false', String(max + 1)]);
+    }
+    dirty_('roulette_items');
+    const out = rouletteList_(); out.savedId = id;
+    return out;
+  } finally { lock.releaseLock(); }
+}
+function rouletteDelete_(id) {
+  const r = rows_('roulette_items').filter(x => String(x.id) === String(id))[0];
+  if (!r) throw new Error('not_found');
+  sheet_('roulette_items').getRange(r._row, 7).setValue('true');
+  dirty_('roulette_items');
+  return rouletteList_();
+}
+function rouletteSetDelete_(setName) {
+  const name = String(setName || '').trim();
+  const sh = sheet_('roulette_items');
+  rows_('roulette_items').forEach(r => { if (String(r.set_name) === name) sh.getRange(r._row, 7).setValue('true'); });
+  dirty_('roulette_items');
+  return rouletteList_();
+}
+/** 「これにする」で決めた結果を履歴に残す（直近20件を画面に出す） */
+function rouletteResult_(person, setName, result) {
+  const s = String(setName || '').trim().slice(0, 30);
+  const r = String(result || '').trim().slice(0, 60);
+  if (!s || !r) throw new Error('no_name');
+  sheet_('roulette_history').appendRow([Utilities.getUuid(), s, r, person, now_(), 'false']);
+  dirty_('roulette_history');
+  return rouletteList_();
 }
 
 /* ========== 貯金の目標 ==========

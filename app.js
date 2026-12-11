@@ -8,7 +8,8 @@ const S = {
   screen: 'home', month: thisMonth(), summary: null, monthData: null, settings: null,
   draft: null, draftId: null, entry: null, manual: null, filter: 'all', backTo: 'home', searchQ: '', searchResults: null,
   move: null, moveCat: '家具家電', moveItemId: '', moveForm: null, candForm: null,
-  review: null, reviewMonth: '', suggest: null, wish: null, shopDraftId: '', wishDraftId: '', templates: null, memos: null
+  review: null, reviewMonth: '', suggest: null, wish: null, shopDraftId: '', wishDraftId: '', templates: null, memos: null,
+  roulette: null, roulSet: '', roulBudgetOnly: false, roulResult: null
 };
 
 /* ---------- 小物 ---------- */
@@ -50,6 +51,7 @@ const ICON = {
   bag: c => '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="' + c + '" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M5 8h14l-1 12H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg>',
   gear: c => '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="' + c + '" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
   cal: c => '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="' + c + '" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>',
+  dice: c => '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="' + c + '" stroke-width="1.8" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="8.5" cy="8.5" r="1.4" fill="' + c + '" stroke="none"/><circle cx="15.5" cy="15.5" r="1.4" fill="' + c + '" stroke="none"/><circle cx="15.5" cy="8.5" r="1.4" fill="' + c + '" stroke="none"/><circle cx="8.5" cy="15.5" r="1.4" fill="' + c + '" stroke="none"/></svg>',
   menu: c => '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="' + c + '" stroke-width="1.8" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
   up: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>',
   down: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>'
@@ -225,6 +227,8 @@ function tabs(on) {
     list = [b('top', 'トップ', ICON.grid), b('goals', '目標', ICON.chart, true)];
   } else if (on === 'wish') {
     list = [b('top', 'トップ', ICON.grid), b('wish', '行きたい店', ICON.bag, true)];
+  } else if (on === 'roulette') {
+    list = [b('top', 'トップ', ICON.grid), b('roulette', 'ルーレット', ICON.dice, true)];
   } else {
     list = [b('top', 'トップ', ICON.grid), b('home', 'ホーム', ICON.home, on === 'home'), b('result', '月の結果', ICON.chart, on === 'result'), b('settings', '設定', ICON.menu, on === 'settings')];
   }
@@ -1179,7 +1183,7 @@ function hasUnsaved() {
 /** 戻ったときの行き先。トップ ← 各機能のホーム ← その先の画面 */
 function parentOf(sc) {
   switch (sc) {
-    case 'home': case 'move': case 'common': case 'lvHome': case 'shop': case 'goals': case 'cal': case 'wish': return 'top';
+    case 'home': case 'move': case 'common': case 'lvHome': case 'shop': case 'goals': case 'cal': case 'wish': case 'roulette': return 'top';
     case 'lvResult': case 'lvSettings': case 'lvManual': return 'lvHome';
     case 'lvDetail': return S.lvBack || 'lvHome';
     case 'lvReceipt': return S.lvDraft && S.lvDraft.id ? 'lvDetail' : 'lvHome';
@@ -1238,6 +1242,7 @@ function go(screen) {
   else if (screen === 'lvManual') renderLvManual();
   else if (screen === 'shop') renderShop();
   else if (screen === 'wish') renderWish();
+  else if (screen === 'roulette') renderRoulette();
   else if (screen === 'goals') renderGoals();
   else if (screen === 'cal') renderCal();
   else if (screen === 'goalDetail') renderGoalDetail();
@@ -1257,6 +1262,7 @@ function renderTop() {
   if (feat('goal')) api('goals').then(d => { S.goals = d; cacheSet('goals', d); if (S.screen === 'top') drawTop(); }).catch(() => {});
   api('wish').then(d => { S.wish = d; cacheSet('wish', d); if (S.screen === 'top') drawTop(); }).catch(() => {});
   api('memo').then(d => { S.memos = d; cacheSet('memos', d); if (S.screen === 'top') drawTop(); }).catch(() => {});
+  api('roulette').then(d => { S.roulette = d; cacheSet('roulette', d); if (S.screen === 'top') drawTop(); }).catch(() => {});
 }
 function drawTop() {
   const d = S.summary, mv = S.move;
@@ -1280,7 +1286,7 @@ function drawTop() {
   $app.innerHTML = '<div class="screen"><div class="body">' +
     '<div class="between" style="min-height:44px"><h1 style="margin:0;font-size:22px">ふたりぶん</h1>' +
     '<button class="icon-btn" data-go="common" aria-label="設定">' + ICON.gear('currentColor') + '</button></div>' +
-    card('home', '交際費', kosai) + memoCard() + move + topExtra(card) + wishCard(card) +
+    card('home', '交際費', kosai) + memoCard() + move + topExtra(card) + wishCard(card) + rouletteCard(card) +
     '</div></div>';
   maybeA2HS();
 }
@@ -1332,6 +1338,7 @@ document.addEventListener('click', ev => {
   }
   if (Object.keys(ds).some(k => /^lv/.test(k))) return lvClick(ds, t);
   if (Object.keys(ds).some(k => /^shop/.test(k))) return shopClick(ds);
+  if (Object.keys(ds).some(k => /^roul/.test(k))) return rouletteClick(ds);
   if (Object.keys(ds).some(k => /^wish/.test(k))) return wishClick(ds);
   if (ds.tpl) return tplUse(ds.tpl);
   if (ds.memodel) {
@@ -2503,6 +2510,204 @@ function wishClick(ds) {
   if (ds.wishcheck) return wishWent(ds.wishcheck);
   if (ds.wishitem) return wishEdit(ds.wishitem);
   if (ds.wish === 'add') return wishAdd();
+}
+
+/* ==========================================================
+   ルーレット（項目は2人で共有。プリセットも編集できる初期値）
+   「行きたい店」セットだけは wishes からその場で作り、予算で絞れる。
+   ========================================================== */
+function rouletteCard(card) {
+  const d = S.roulette || cacheGet('roulette');
+  const last = d && d.history && d.history[0];
+  return card('roulette', 'ルーレット', last
+    ? '<span class="s13">前回：' + esc(last.setName) + ' → <b>' + esc(last.result) + '</b></span>'
+    : '<span class="s13 sub">今日のごはんや休日の過ごし方を、回して決められます</span>');
+}
+async function renderRoulette() {
+  S.screen = 'roulette'; enterSub(); lsSet('fb_space', 'roulette');
+  if (!S.roulette) S.roulette = cacheGet('roulette');
+  if (!S.wish) S.wish = cacheGet('wish');
+  if (S.roulette) drawRoulette(); else $app.innerHTML = '<div class="screen"><div class="center"><div class="spin"></div></div>' + tabs('roulette') + '</div>';
+  try {
+    const d = await api('roulette'); S.roulette = d; cacheSet('roulette', d);
+    if (!S.wish) { try { S.wish = await api('wish'); cacheSet('wish', S.wish); } catch (e) {} }
+    if (!S.summary) { try { S.summary = await api('summary', { month: thisMonth() }); cacheSet('summary', S.summary); } catch (e) {} }
+    if (S.screen === 'roulette' && !roulSpinning) drawRoulette();
+  } catch (e) { if (!S.token) return renderNotRegistered(); toast(errMsg(e)); }
+}
+/** セット名の一覧（保存済み＋行きたい店）。項目は {id?, name, weight, est?} */
+function roulSets() {
+  const d = S.roulette || { items: [] };
+  const names = [];
+  d.items.forEach(i => { if (names.indexOf(i.setName) < 0) names.push(i.setName); });
+  return names;
+}
+function roulItems(setName) {
+  if (setName === '__wish') {
+    const w = S.wish || cacheGet('wish');
+    let todo = w ? w.items.filter(i => !i.done) : [];
+    if (S.roulBudgetOnly && S.summary) {
+      const rem = Number(S.summary.remaining) || 0;
+      todo = todo.filter(i => !i.est || i.est <= rem); // 目安が残りを超える店だけ外す
+    }
+    return todo.map(i => ({ id: '', name: i.name, weight: 1, est: i.est || 0 }));
+  }
+  const d = S.roulette || { items: [] };
+  return d.items.filter(i => i.setName === setName);
+}
+let roulSpinning = false;
+function drawRoulette() {
+  const sets = roulSets();
+  if (!S.roulSet || (S.roulSet !== '__wish' && sets.indexOf(S.roulSet) < 0)) S.roulSet = sets[0] || '__wish';
+  const cur = S.roulSet, items = roulItems(cur);
+  const chip = (key, label) => '<button class="chip ' + (cur === key ? 'on' : '') + '" data-roulset="' + esc(key) + '" style="height:38px;padding:0 14px;border-radius:19px;flex-shrink:0">' + esc(label) + '</button>';
+  const res = S.roulResult && S.roulResult.setName === (cur === '__wish' ? '行きたい店' : cur) ? S.roulResult : null;
+  $app.innerHTML = '<div class="screen"><div class="body">' +
+    '<div class="col" style="gap:2px;min-height:44px;justify-content:center"><span class="s12 sub">2人で共有・項目は自由に変えられます</span><h1 style="margin:0;font-size:20px">ルーレット</h1></div>' +
+    '<div class="row" style="gap:8px;overflow-x:auto;padding-bottom:2px">' + sets.map(n => chip(n, n)).join('') + chip('__wish', '行きたい店') +
+    '<button class="chip add" data-roul="newSet" style="height:38px;padding:0 14px;border-radius:19px;flex-shrink:0">＋ セットを作る</button></div>' +
+    (cur === '__wish' ? '<div class="between card pad" style="padding-top:10px;padding-bottom:10px"><span class="s13">今月の残り' + (S.summary ? ' ' + yen(S.summary.remaining) : '') + ' に合う店だけ</span>' +
+      '<button class="switch ' + (S.roulBudgetOnly ? 'on' : '') + '" data-roul="budget" aria-label="予算に合う店だけ"><span></span></button></div>' : '') +
+    '<div class="card pad col" id="roulStage" style="gap:10px;align-items:center;text-align:center;padding:22px 16px">' +
+    (res ? '<span class="s12 sub">' + esc(res.setName) + 'の結果</span><span style="font-size:30px;font-weight:700;line-height:1.3">' + esc(res.result) + '</span>' +
+      '<div class="row" style="gap:8px;width:100%"><button class="btn sm primary" data-roul="decide" style="flex:1">これにする</button>' +
+      '<button class="btn sm ghost" data-roul="spin" style="flex:1">もう一回回す</button></div>'
+      : '<span class="s13 sub">' + (items.length >= 2 ? '回すと、どれか1つに止まります' : '項目を2つ以上入れると回せます') + '</span>' +
+      '<button class="btn primary" data-roul="spin" ' + (items.length < 2 ? 'disabled' : '') + ' style="height:56px;font-size:17px">回す</button>') +
+    '</div>' +
+    '<div class="between"><h2 class="h2" style="font-size:14px">項目 ' + items.length + '件</h2>' +
+    (cur !== '__wish' ? '<button data-roul="delSet" style="border:none;background:none;color:var(--red);font-size:12px">このセットを消す</button>' : '') + '</div>' +
+    (items.length ? '<div class="card list" id="roulList">' + items.map((i, ix) =>
+      '<button class="li" data-roulitem="' + ix + '" style="transition:background .08s,transform .08s">' +
+      '<span style="flex:1;font-size:15px;font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(i.name) + '</span>' +
+      (i.est ? '<span class="s11 sub">目安 ' + yen(i.est) + '</span>' : '') +
+      (i.weight > 1 ? '<span class="pill">出やすさ ×' + i.weight + '</span>' : '') +
+      (cur !== '__wish' ? '<span class="sub" style="font-size:12px">直す ›</span>' : '') + '</button>').join('') + '</div>'
+      : '<div class="card pad sub s13" style="text-align:center">' + (cur === '__wish' ? '行きたい店がまだありません（予算で絞っている場合は外してみてください）' : '項目がまだありません') + '</div>') +
+    (cur !== '__wish' ? '<div class="row" style="gap:8px"><input id="roulNew" maxlength="60" placeholder="項目を入れる（例：焼き鳥）" style="flex:1;height:46px;border:1px solid var(--border);border-radius:12px;padding:0 12px;font-size:15px;background:var(--card);min-width:0">' +
+      '<button class="btn sm primary" data-roul="add" style="width:72px;height:46px">追加</button></div>' +
+      '<span class="s11 sub" style="padding:0 4px">項目を押すと、名前と出やすさ（×1〜×5）を直せます</span>'
+      : '<span class="s11 sub" style="padding:0 4px">行きたい店リストから取り込んでいます。店の追加・目安金額は「行きたい店」で</span>') +
+    roulHistory() +
+    '</div>' + tabs('roulette') + '</div>';
+  const inp = $app.querySelector('#roulNew');
+  if (inp) inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); roulAdd(); } });
+}
+function roulHistory() {
+  const h = (S.roulette && S.roulette.history) || [];
+  if (!h.length) return '';
+  return '<h2 class="h2" style="font-size:14px">決めた記録</h2><div class="card list">' + h.slice(0, 10).map(x =>
+    '<div class="li"><span style="flex:1;font-size:13px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(x.setName) + ' → <b>' + esc(x.result) + '</b></span>' +
+    '<span class="s11 sub">' + esc(nm(x.by)) + '・' + esc(String(x.createdAt).slice(5, 10).replace('-', '/')) + '</span></div>').join('') + '</div>';
+}
+function roulSend(name, payload, label) {
+  api(name, payload).then(d => { S.roulette = d; cacheSet('roulette', d); if (S.screen === 'roulette' && !roulSpinning) drawRoulette(); })
+    .catch(e => {
+      const dd = dialog('<div class="b s15">保存できませんでした</div><div class="s12 sub">' + esc(label) + '<br>' + esc(errMsg(e)) + '</div><button class="btn sm primary" id="retry">もう一度送る</button><button class="btn sm ghost" id="closeD">やめる</button>');
+      dd.querySelector('#retry').onclick = () => { closeDialog(); roulSend(name, payload, label); };
+      dd.querySelector('#closeD').onclick = () => { closeDialog(); renderRoulette(); };
+    });
+}
+function roulAdd() {
+  const inp = $app.querySelector('#roulNew'); const name = inp.value.trim(); if (!name) return;
+  roulSend('rouletteSave', { item: { setName: S.roulSet, name: name, weight: 1 } }, '「' + name + '」の追加');
+}
+function roulEdit(ix) {
+  const it = roulItems(S.roulSet)[ix]; if (!it || !it.id) return;
+  let weight = it.weight || 1;
+  const d = dialog('<div class="b s15">項目を直す</div>' +
+    '<input id="rname" maxlength="60" value="' + esc(it.name) + '" style="height:44px;border:1px solid var(--border);border-radius:12px;padding:0 12px;font-size:15px">' +
+    '<div class="col" style="gap:6px"><span class="s12 sub">出やすさ</span><div class="seg" id="rweight" style="grid-template-columns:repeat(5,minmax(0,1fr))">' +
+    [1, 2, 3, 4, 5].map(w => '<button data-w="' + w + '" class="' + (weight === w ? 'on' : '') + '">×' + w + '</button>').join('') + '</div></div>' +
+    '<button class="btn sm primary" id="ok">保存</button><button class="btn sm danger" id="rm">項目を消す</button><button class="btn sm ghost" id="no">やめる</button>');
+  d.querySelector('#no').onclick = closeDialog;
+  d.querySelectorAll('#rweight button').forEach(b => b.onclick = () => { weight = Number(b.dataset.w); d.querySelectorAll('#rweight button').forEach(x => x.className = Number(x.dataset.w) === weight ? 'on' : ''); });
+  d.querySelector('#ok').onclick = () => {
+    const name = d.querySelector('#rname').value.trim(); if (!name) return; closeDialog();
+    roulSend('rouletteSave', { item: { id: it.id, setName: S.roulSet, name: name, weight: weight } }, '「' + name + '」の修正');
+  };
+  d.querySelector('#rm').onclick = () => { closeDialog(); roulSend('rouletteDelete', { id: it.id }, '「' + it.name + '」の削除'); };
+}
+function roulNewSet() {
+  const d = dialog('<div class="b s15">セットを作る</div>' +
+    '<input id="sname" maxlength="30" placeholder="セット名（例：今日の晩ごはん）" style="height:44px;border:1px solid var(--border);border-radius:12px;padding:0 12px;font-size:15px">' +
+    '<textarea id="sitems" rows="4" placeholder="項目を1行に1つ（例）&#10;焼き鳥&#10;ラーメン&#10;家で作る" style="border:1px solid var(--border);border-radius:12px;padding:10px 12px;font-size:15px;font-family:inherit"></textarea>' +
+    '<button class="btn sm primary" id="ok">作る</button><button class="btn sm ghost" id="no">やめる</button>');
+  d.querySelector('#no').onclick = closeDialog;
+  d.querySelector('#ok').onclick = async () => {
+    const setName = d.querySelector('#sname').value.trim();
+    const names = d.querySelector('#sitems').value.split('\n').map(x => x.trim()).filter(Boolean).slice(0, 30);
+    if (!setName || !names.length) { toast('セット名と項目を入れてください'); return; }
+    closeDialog(); loading('作っています');
+    try {
+      for (const name of names) S.roulette = await api('rouletteSave', { item: { setName: setName, name: name, weight: 1 } });
+      cacheSet('roulette', S.roulette); S.roulSet = setName; S.roulResult = null;
+      closeDialog(); toast('セットを作りました'); drawRoulette();
+    } catch (e) { closeDialog(); toast(errMsg(e)); renderRoulette(); }
+  };
+}
+/** 回す演出：重みで当たりを先に決め、ハイライトがだんだん遅くなって止まる */
+function roulSpin() {
+  const items = roulItems(S.roulSet);
+  if (items.length < 2 || roulSpinning) return;
+  const total = items.reduce((a, i) => a + (i.weight || 1), 0);
+  let r = Math.random() * total, target = 0;
+  for (let i = 0; i < items.length; i++) { r -= items[i].weight || 1; if (r < 0) { target = i; break; } }
+  roulSpinning = true; S.roulResult = null; drawRoulette();
+  const rows = $app.querySelectorAll('#roulList [data-roulitem]');
+  const stage = $app.querySelector('#roulStage');
+  if (stage) stage.innerHTML = '<span class="s12 sub">回しています…</span><span id="roulNow" style="font-size:30px;font-weight:700;line-height:1.3">…</span>';
+  const now = $app.querySelector('#roulNow');
+  const steps = items.length * 3 + target + Math.floor(Math.random() * items.length);
+  let step = 0, delay = 55;
+  const tick = () => {
+    if (S.screen !== 'roulette') { roulSpinning = false; return; }
+    const ix = step % items.length;
+    rows.forEach((el, i) => {
+      const on = i === ix;
+      el.style.background = on ? 'var(--k)' : '';
+      el.style.color = on ? '#fff' : '';
+      el.style.transform = on ? 'scale(1.02)' : '';
+    });
+    if (now) now.textContent = items[ix].name;
+    if (navigator.vibrate) navigator.vibrate(8);
+    step++;
+    if (step > steps) {
+      roulSpinning = false;
+      S.roulResult = { setName: S.roulSet === '__wish' ? '行きたい店' : S.roulSet, result: items[target].name };
+      if (navigator.vibrate) navigator.vibrate([40, 60, 80]);
+      drawRoulette();
+      return;
+    }
+    delay = 55 + Math.pow(step / steps, 2.2) * 320; // 最後に向けて遅くする
+    setTimeout(tick, delay);
+  };
+  tick();
+}
+function rouletteClick(ds) {
+  if (roulSpinning) return;
+  if (ds.roulset) { S.roulSet = ds.roulset; S.roulResult = null; return drawRoulette(); }
+  if (ds.roulitem != null && S.roulSet !== '__wish') return roulEdit(Number(ds.roulitem));
+  switch (ds.roul) {
+    case 'spin': return roulSpin();
+    case 'add': return roulAdd();
+    case 'newSet': return roulNewSet();
+    case 'budget': S.roulBudgetOnly = !S.roulBudgetOnly; S.roulResult = null; return drawRoulette();
+    case 'decide': {
+      const res = S.roulResult; if (!res) return;
+      S.roulResult = null;
+      toast('「' + res.result + '」に決めました');
+      return roulSend('rouletteResult', { setName: res.setName, result: res.result }, '結果の記録');
+    }
+    case 'delSet': {
+      const name = S.roulSet;
+      const d = dialog('<div class="b s15">「' + esc(name) + '」を消しますか？</div><div class="s12 sub">項目は2人とも見えなくなります。決めた記録は残ります。</div>' +
+        '<button class="btn sm" style="background:var(--red);color:#fff" id="yes">消す</button><button class="btn sm ghost" id="no">やめる</button>');
+      d.querySelector('#no').onclick = closeDialog;
+      d.querySelector('#yes').onclick = () => { closeDialog(); S.roulSet = ''; S.roulResult = null; roulSend('rouletteSetDelete', { setName: name }, 'セットの削除'); };
+      return;
+    }
+  }
 }
 
 /* ==========================================================
