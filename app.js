@@ -3084,14 +3084,15 @@ async function planOpen() {
   if (!p) return planPick();
   if (lsGet('fb_plan')) lsSet('fb_plan', null);   // 前の版の写し（壁の直しが入る前）は消す
   let c = null; try { c = JSON.parse(lsGet('fb_plan2') || 'null'); } catch (e) {}
-  if (!c || c.ver !== p.ver) {
+  // 壁のデータだけ直したとき（geoAt が変わる）も取り直す
+  if (!c || c.ver !== p.ver || String(p.geoAt || '') !== String(c.geoAt || '')) {
     loading('間取り図を読み込んでいます');
     try {
       const r = await api('plan');
       closeDialog();
       if (!r.plan) { S.settings.move.plan = null; cacheSet('settings', S.settings); toast('間取り図は消されています'); if (S.screen === 'move') drawMove(); return; }
-      c = { ver: r.plan.ver, data: r.data, mime: r.plan.mime, geo: r.geo || null };
-      if (r.plan.ver !== p.ver) { p = r.plan; S.settings.move.plan = p; cacheSet('settings', S.settings); }
+      c = { ver: r.plan.ver, data: r.data, mime: r.plan.mime, geo: r.geo || null, geoAt: r.plan.geoAt || '' };
+      if (r.plan.ver !== p.ver || String(r.plan.geoAt || '') !== String(p.geoAt || '')) { p = r.plan; S.settings.move.plan = p; cacheSet('settings', S.settings); }
       try { lsSet('fb_plan2', JSON.stringify(c)); } catch (e) {}
     } catch (e) { closeDialog(); toast(errMsg(e)); return; }
   }
