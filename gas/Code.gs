@@ -618,7 +618,7 @@ function getMonth_(month) {
 
 /* 集計結果は、データが変わるまで使い回す（書き込むたびに版を上げる） */
 // 集計の形を変えたら上げる（古い形の使い回しを読まないように）
-const CACHE_REV = 'r20261210';
+const CACHE_REV = 'r20261221';
 function dataVer_() { return PropertiesService.getScriptProperties().getProperty('DATA_VER') || '0'; }
 function bumped_(result) { PropertiesService.getScriptProperties().setProperty('DATA_VER', String(Date.now())); return result; }
 function getMonthCached_(month) {
@@ -2094,7 +2094,8 @@ function planGet_() {
   const meta = jsonSetting_('plan_meta', null);
   if (!meta) return { plan: null };
   const parts = rows_('plan_img').filter(r => r.idx !== '' && r.idx != null).sort((a, b) => Number(a.idx) - Number(b.idx)).map(r => String(r.data));
-  return { plan: meta, data: parts.join('') };
+  const g = jsonSetting_('plan_geo', null);
+  return { plan: meta, data: parts.join(''), geo: g && String(g.ver) === String(meta.ver) ? g : null };
 }
 function planSave_(person, image, mime) {
   image = String(image || '');
@@ -2138,6 +2139,7 @@ function planLayoutSave_(layout) {
   const f = (Array.isArray(layout.furniture) ? layout.furniture : []).slice(0, 80).map(x => ({
     id: String(x.id || '').slice(0, 40), name: String(x.name || '').slice(0, 20),
     w: Math.max(1, Math.min(2000, Number(x.w) || 0)), d: Math.max(1, Math.min(2000, Number(x.d) || 0)),
+    h: Math.max(0, Math.min(400, Math.round(Number(x.h) || 0))),
     x: Number(x.x) || 0, y: Number(x.y) || 0, rot: Number(x.rot) === 90 ? 90 : 0, c: Number(x.c) || 0 }));
   const sc = Number(layout.scale), wmm = Number(layout.wmm);
   const out = { ver: String(layout.ver || '').slice(0, 20), scale: sc > 0 && sc < 1000 ? sc : 0, wmm: wmm > 0 && wmm < 200000 ? wmm : 0, furniture: f, at: now_(), fixed: !!layout.fixed };
@@ -2145,6 +2147,34 @@ function planLayoutSave_(layout) {
   if (txt.length > 45000) throw new Error('too_many');
   setSetting_('plan_layout', txt);
   return { layout: out };
+}
+/* 立体の間取り（壁・ドア・窓の位置）。図面ごとに作るので、図面の版（ver）が同じときだけ使う。
+   取り込みは1回だけ：暗号にした図面と壁のデータを読み、鍵で戻して登録する（図面そのものは公開の場所に置かない） */
+function planImport3d_(key) {
+  key = String(key || '');
+  if (key.length < 16) throw new Error('bad_key');
+  const enc = Utilities.base64Decode(UrlFetchApp.fetch('https://iwasaki09.github.io/futaribun/gas/plan3d.enc').getContentText().trim());
+  const out = new Array(enc.length);
+  for (let i = 0, n = 0; i < enc.length; i += 32, n++) {
+    const ks = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, key + ':' + n, Utilities.Charset.UTF_8);
+    for (let j = 0; j < 32 && i + j < enc.length; j++) { const v = (enc[i + j] ^ ks[j]) & 255; out[i + j] = v > 127 ? v - 256 : v; }
+  }
+  const pack = JSON.parse(Utilities.newBlob(out).getDataAsString('UTF-8'));
+  if (!pack || !pack.image || !pack.geo) throw new Error('bad_pack');
+  // 置いてある家具を、新しい図面の同じ場所へ移す
+  const oldMeta = jsonSetting_('plan_meta', null), oldL = planLayout_();
+  const mp = pack.map || null;
+  const furn = (oldL && oldL.furniture ? oldL.furniture : []).map(f => {
+    const g = Object.assign({}, f);
+    if (mp && oldMeta && oldL.ver === oldMeta.ver && f.x >= 0) { g.x = mp.nx + (f.x - mp.ox) * mp.sx; g.y = mp.ny + (f.y - mp.oy) * mp.sy; }
+    else { g.x = -1; g.y = -1; }
+    return g;
+  });
+  const r = planSave_('k', pack.image, pack.mime || 'image/jpeg');
+  const geo = Object.assign({}, pack.geo, { ver: r.plan.ver });
+  setSetting_('plan_geo', JSON.stringify(geo));
+  const saved = planLayoutSave_({ ver: r.plan.ver, scale: 0, wmm: pack.wmm, furniture: furn, fixed: true });
+  return { plan: r.plan, furniture: saved.layout.furniture.length, geoWalls: (geo.walls || []).length };
 }
 function planDelete_() {
   const sh = sheet_('plan_img'), last = sh.getLastRow();
