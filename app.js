@@ -3070,7 +3070,7 @@ function planPick() {
       const img = await shrink(f, 2200);
       const r = await api('planSave', { image: img.data, mime: img.mime });
       S.settings.move.plan = r.plan; cacheSet('settings', S.settings);
-      try { lsSet('fb_plan', JSON.stringify({ ver: r.plan.ver, data: img.data, mime: img.mime })); } catch (e) {}
+      try { lsSet('fb_plan2', JSON.stringify({ ver: r.plan.ver, data: img.data, mime: img.mime })); } catch (e) {}
       closeDialog(); closePlan(); toast('間取り図を登録しました');
       if (S.screen === 'move') drawMove();
       planOpen();
@@ -3082,7 +3082,7 @@ function closePlan() { const v = document.getElementById('planv'); if (v) v.remo
 async function planOpen() {
   let p = planMeta();
   if (!p) return planPick();
-  let c = null; try { c = JSON.parse(lsGet('fb_plan') || 'null'); } catch (e) {}
+  let c = null; try { c = JSON.parse(lsGet('fb_plan2') || 'null'); } catch (e) {}
   if (!c || c.ver !== p.ver) {
     loading('間取り図を読み込んでいます');
     try {
@@ -3091,7 +3091,7 @@ async function planOpen() {
       if (!r.plan) { S.settings.move.plan = null; cacheSet('settings', S.settings); toast('間取り図は消されています'); if (S.screen === 'move') drawMove(); return; }
       c = { ver: r.plan.ver, data: r.data, mime: r.plan.mime, geo: r.geo || null };
       if (r.plan.ver !== p.ver) { p = r.plan; S.settings.move.plan = p; cacheSet('settings', S.settings); }
-      try { lsSet('fb_plan', JSON.stringify(c)); } catch (e) {}
+      try { lsSet('fb_plan2', JSON.stringify(c)); } catch (e) {}
     } catch (e) { closeDialog(); toast(errMsg(e)); return; }
   }
   planView(c, p);
@@ -3542,7 +3542,7 @@ function planView(c, p) {
     d.querySelector('#rep').onclick = () => { closeDialog(); planPick(); };
     d.querySelector('#rm').onclick = async () => {
       loading('消しています');
-      try { await api('planDelete'); S.settings.move.plan = null; cacheSet('settings', S.settings); lsSet('fb_plan', ''); closeDialog(); closePlan(); toast('間取り図を消しました'); if (S.screen === 'move') drawMove(); }
+      try { await api('planDelete'); S.settings.move.plan = null; cacheSet('settings', S.settings); lsSet('fb_plan2', ''); closeDialog(); closePlan(); toast('間取り図を消しました'); if (S.screen === 'move') drawMove(); }
       catch (e) { closeDialog(); toast(errMsg(e)); }
     };
   };
