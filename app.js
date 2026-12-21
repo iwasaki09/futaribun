@@ -3204,7 +3204,7 @@ function planView(c, p) {
     if (wallGroup) scene.remove(wallGroup);
     wallGroup = new T.Group();
     const m = M(), H = st.low ? 1.0 : wallH();
-    const mat = new T.MeshLambertMaterial({ color: 0xf3f1ec }), matC = new T.MeshLambertMaterial({ color: 0xd7d1c4 });
+    const mat = new T.MeshLambertMaterial({ color: 0xf3f1ec }), matC = new T.MeshLambertMaterial({ color: 0xd7d1c4 }), matP = new T.MeshLambertMaterial({ color: 0xd9c4a0 });
     const seg = (x1, y1, x2, y2, t, a, b, mt) => {
       if (b <= a) return;
       const len = Math.hypot(x2 - x1, y2 - y1) * m, th = t * m;
@@ -3218,6 +3218,7 @@ function planView(c, p) {
       else if (k === 'd' || k === 's') seg(x1, y1, x2, y2, t, Math.min(2.0, H), H, mat);
       else if (k === 'n') { seg(x1, y1, x2, y2, t, 0, Math.min(0.9, H), mat); seg(x1, y1, x2, y2, t, Math.min(2.0, H), H, mat); }
       else if (k === 'c') seg(x1, y1, x2, y2, t, 0, 1.0, matC);
+      else if (k === 'p') seg(x1, y1, x2, y2, t, 0, Math.min(w[6] || 2.4, H), matP);   // 開けてある引き戸（端に重ねてある戸）
     });
     (geo.blocks || []).forEach(([x1, y1, x2, y2, h, col]) => {
       const hh = h < 0 ? H : Math.min(h, H);
