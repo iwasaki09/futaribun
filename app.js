@@ -3082,6 +3082,7 @@ function closePlan() { const v = document.getElementById('planv'); if (v) v.remo
 async function planOpen() {
   let p = planMeta();
   if (!p) return planPick();
+  if (lsGet('fb_plan')) lsSet('fb_plan', null);   // 前の版の写し（壁の直しが入る前）は消す
   let c = null; try { c = JSON.parse(lsGet('fb_plan2') || 'null'); } catch (e) {}
   if (!c || c.ver !== p.ver) {
     loading('間取り図を読み込んでいます');
