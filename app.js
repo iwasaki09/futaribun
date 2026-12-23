@@ -3184,7 +3184,7 @@ function planView(c, p) {
   const fresh = l => (l && l.ver === p.ver) ? l : { ver: p.ver, scale: 0, wmm: 0, furniture: l ? (l.furniture || []).map(f => Object.assign({}, f, { x: -1, y: -1 })) : [] };
   try { st.L = fresh(JSON.parse(lsGet('fb_layout') || 'null')); } catch (e) { st.L = fresh(null); }
   const img = new Image();
-  let IW = 0, IH = 0, T = null, renderer, scene, cam, controls, ray, floorPlane, wallGroup, furnGroup, rulerGroup, walk = { yaw: 0, pitch: -0.12 };
+  let IW = 0, IH = 0, T = null, renderer, scene, cam, controls, ray, floorPlane, wallGroup, ceilGroup, furnGroup, rulerGroup, walk = { yaw: 0, pitch: -0.12 };
   const mmpx = () => st.L.wmm && IW ? st.L.wmm / IW : (st.L.scale || 0);
   // 縮尺がまだない図面は、横幅を仮に8mとして見せる（家具とものさしは縮尺を決めてから）
   const M = () => (mmpx() || 8000 / (IW || 1000)) / 1000;
@@ -3230,8 +3230,85 @@ function planView(c, p) {
     if (!st.low) {
       const glass = new T.MeshLambertMaterial({ color: 0x9fd3ff, transparent: true, opacity: 0.25 });
       (geo.walls || []).filter(w => w[5] === 'n' || w[5] === 's').forEach(([x1, y1, x2, y2, t, k]) => seg(x1, y1, x2, y2, 3, k === 'n' ? 0.9 : 0, 2.0, glass));
+      // 窓の黒い枠（上下・両はし・真ん中）
+      const frame = new T.MeshLambertMaterial({ color: 0x232427 }), fw = 0.05 / m;
+      (geo.walls || []).filter(w => w[5] === 'n' || w[5] === 's').forEach(([x1, y1, x2, y2, t, k]) => {
+        const a = k === 'n' ? 0.9 : 0, L = Math.hypot(x2 - x1, y2 - y1), ux = (x2 - x1) / L, uy = (y2 - y1) / L;
+        seg(x1, y1, x2, y2, 6, a, a + 0.05, frame); seg(x1, y1, x2, y2, 6, 1.95, 2.0, frame);
+        [fw / 2, L / 2, L - fw / 2].forEach(d => { const cx = x1 + ux * d, cy = y1 + uy * d; seg(cx - ux * fw / 2, cy - uy * fw / 2, cx + ux * fw / 2, cy + uy * fw / 2, 6, a, 2.0, frame); });
+      });
+      // 木目の扉（開けた位置で立てる：[ちょうつがいのx,y, 戸先のx,y, 高さ]）
+      const doorMat = new T.MeshLambertMaterial({ map: woodTex(true) }), metal = new T.MeshLambertMaterial({ color: 0xb8bcc2 });
+      (geo.doors || []).forEach(([hx, hy, ex, ey, hh]) => {
+        seg(hx, hy, ex, ey, 0.035 / m, 0, Math.min(hh || 2.0, H), doorMat);
+        const L = Math.hypot(ex - hx, ey - hy);
+        if (L * m < 0.4) return;
+        const k = (L - 0.08 / m) / L, hd = new T.Mesh(new T.BoxGeometry(0.03, 0.03, 0.14), metal);
+        hd.position.set((hx + (ex - hx) * k) * m, 1.0, (hy + (ey - hy) * k) * m); hd.rotation.y = -Math.atan2(ey - hy, ex - hx); wallGroup.add(hd);
+      });
+      // 収納の中：上の棚とハンガーパイプ
+      (geo.closets || []).forEach(([x1, y1, x2, y2]) => {
+        const w = (x2 - x1) * m, d = (y2 - y1) * m, along = w >= d, cx = (x1 + x2) / 2 * m, cz = (y1 + y2) / 2 * m;
+        const sh = new T.Mesh(new T.BoxGeometry(w, 0.02, d), new T.MeshLambertMaterial({ color: 0xf2f2f0 })); sh.position.set(cx, 1.85, cz); wallGroup.add(sh);
+        const p = new T.Mesh(new T.CylinderGeometry(0.013, 0.013, along ? w : d, 8), metal); p.rotation[along ? 'z' : 'x'] = Math.PI / 2; p.position.set(cx, 1.72, cz); wallGroup.add(p);
+      });
+      // カーテンボックス・エアコンなどの箱：[x1,y1,x2,y2, 下の高さ, 上の高さ, 色]
+      (geo.boxes || []).forEach(([x1, y1, x2, y2, a, b, col]) => {
+        const g = new T.Mesh(new T.BoxGeometry((x2 - x1) * m, b - a, (y2 - y1) * m), new T.MeshLambertMaterial({ color: col }));
+        g.position.set((x1 + x2) / 2 * m, (a + b) / 2, (y1 + y2) / 2 * m); wallGroup.add(g);
+      });
     }
     scene.add(wallGroup);
+    // 天井と照明（中に立つときだけ見せる）
+    if (ceilGroup) scene.remove(ceilGroup);
+    ceilGroup = new T.Group();
+    const bd = bounds(), H0 = wallH();
+    const ceil = new T.Mesh(new T.PlaneGeometry((bd[2] - bd[0]) * m, (bd[3] - bd[1]) * m), new T.MeshBasicMaterial({ color: 0xe9e8e4, side: T.DoubleSide }));
+    ceil.rotation.x = Math.PI / 2; ceil.position.set((bd[0] + bd[2]) / 2 * m, H0, (bd[1] + bd[3]) / 2 * m); ceilGroup.add(ceil);
+    (geo.lights || []).forEach(([x, y]) => {
+      const l = new T.Mesh(new T.CylinderGeometry(0.24, 0.24, 0.07, 24), new T.MeshBasicMaterial({ color: 0xfff3d6 })); l.position.set(x * m, H0 - 0.035, y * m); ceilGroup.add(l);
+    });
+    scene.add(ceilGroup); showCeil();
+  }
+  function showCeil() { if (ceilGroup) ceilGroup.visible = st.view === 'walk' && !st.low; }
+  // 木目（dark=扉の濃い木目、そうでなければ床の明るい木目）
+  const woodC = {};
+  function woodCanvas(dark) {
+    if (woodC[dark]) return woodC[dark];
+    const cv = document.createElement('canvas'); cv.width = 256; cv.height = 512; const g = cv.getContext('2d');
+    g.fillStyle = dark ? '#a07c58' : '#dccfba'; g.fillRect(0, 0, 256, 512);
+    let seed = dark ? 7 : 3; const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+    for (let i = 0; i < 80; i++) {
+      g.strokeStyle = 'rgba(' + (dark ? '70,45,25' : '150,125,95') + ',' + (0.06 + rnd() * 0.12) + ')'; g.lineWidth = 1 + rnd() * 2;
+      const x = rnd() * 256; g.beginPath(); g.moveTo(x, 0); for (let y = 0; y <= 512; y += 32) g.lineTo(x + Math.sin(y / 70 + i) * 4, y); g.stroke();
+    }
+    return (woodC[dark] = cv);
+  }
+  function woodTex(dark) { const t = new T.CanvasTexture(woodCanvas(dark)); return t; }
+  // 床：図面の上に明るい木目のフローリングを敷き、図面の線だけ薄く残す（水まわり・玄関は図面のまま）
+  function floorCanvas() {
+    if (!geo || !geo.wood) return img;
+    const cv = document.createElement('canvas'); cv.width = IW; cv.height = IH; const g = cv.getContext('2d'); g.drawImage(img, 0, 0);
+    const ln = document.createElement('canvas'); ln.width = IW; ln.height = IH; const lg = ln.getContext('2d'); lg.drawImage(img, 0, 0);
+    const d = lg.getImageData(0, 0, IW, IH), a = d.data;
+    for (let i = 0; i < a.length; i += 4) { const v = a[i] + a[i + 1] + a[i + 2]; if (v < 330) { a[i] = a[i + 1] = a[i + 2] = 40; a[i + 3] = 255; } else a[i + 3] = 0; }
+    lg.putImageData(d, 0, 0);
+    // 板：幅15cm・長さ90cm、継ぎ目をずらす
+    const pw = Math.max(4, Math.round(150 / mmpx())), pl = Math.round(900 / mmpx()), pc = document.createElement('canvas');
+    pc.width = pw * 8; pc.height = pl * 2; const pg = pc.getContext('2d'), wc = woodCanvas(false);
+    for (let c = 0; c < 8; c++) for (let r = -1; r < 3; r++) {
+      const y = r * pl + ((c * 37) % 8) / 8 * pl, x = c * pw;
+      pg.drawImage(wc, (c * 29) % 200, (c * 53) % 300, 40, 160, x, y, pw, pl);
+      pg.fillStyle = 'rgba(255,255,255,' + ((c * 13) % 5) * 0.025 + ')'; pg.fillRect(x, y, pw, pl);
+      pg.fillStyle = 'rgba(120,100,80,.35)'; pg.fillRect(x, y, pw, 1); pg.fillRect(x, y, 1, pl);
+    }
+    const pat = g.createPattern(pc, 'repeat');
+    g.save(); g.beginPath();
+    geo.wood.rects.forEach(([x1, y1, x2, y2]) => g.rect(x1, y1, x2 - x1, y2 - y1));
+    (geo.wood.except || []).forEach(([x1, y1, x2, y2]) => g.rect(x1, y1, x2 - x1, y2 - y1));
+    g.clip('evenodd'); g.fillStyle = pat; g.fillRect(0, 0, IW, IH);
+    g.globalAlpha = 0.4; g.drawImage(ln, 0, 0); g.restore();
+    return cv;
   }
   function label(lines, bg, fg, w) {
     const cv = document.createElement('canvas'); cv.width = 256; cv.height = lines.length > 1 ? 96 : 80;
@@ -3296,7 +3373,7 @@ function planView(c, p) {
       cam.position.set(w0[0] * m, 1.6, w0[1] * m); walk = { yaw: 0, pitch: -0.12 }; aimWalk();
     }
     if (vw !== 'walk') controls.update();
-    setHint();
+    showCeil(); setHint();
   }
   function aimWalk() { const q = cam.position; cam.lookAt(q.x - Math.sin(walk.yaw) * Math.cos(walk.pitch), q.y + Math.sin(walk.pitch), q.z - Math.cos(walk.yaw) * Math.cos(walk.pitch)); }
   function walkTo(cx, cy) {
@@ -3321,7 +3398,7 @@ function planView(c, p) {
     cam = new T.PerspectiveCamera(50, 1, 0.05, 200);
     scene.add(new T.HemisphereLight(0xffffff, 0x8a8f99, 0.85));
     const dl = new T.DirectionalLight(0xffffff, 0.55); dl.position.set(-3, 8, 4); scene.add(dl);
-    const tex = new T.Texture(img); tex.needsUpdate = true; tex.anisotropy = 4;
+    const tex = new T.Texture(floorCanvas()); tex.needsUpdate = true; tex.anisotropy = 4;
     const m = M(), floor = new T.Mesh(new T.PlaneGeometry(IW * m, IH * m), new T.MeshBasicMaterial({ map: tex }));
     floor.rotation.x = -Math.PI / 2; floor.position.set(IW * m / 2, 0, IH * m / 2); scene.add(floor);
     floorPlane = new T.Plane(new T.Vector3(0, 1, 0), 0); ray = new T.Raycaster();
